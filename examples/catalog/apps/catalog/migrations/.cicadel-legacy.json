@@ -1,0 +1,125 @@
+{
+  "format": 1,
+  "app": "catalog",
+  "entries": [
+    {
+      "version": 1,
+      "schema": {
+        "tables": [
+          {
+            "name": "catalog_categories",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "catalog_categories_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "catalog_products",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "price_cents",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "category_id",
+                "type": "int64",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "catalog_product_category_idx",
+                "columns": [
+                  "category_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "catalog_products_category_id_fkey",
+                "Column": "category_id",
+                "Table": "catalog_categories",
+                "Reference": "id",
+                "OnDelete": "NO ACTION",
+                "OnUpdate": "NO ACTION"
+              }
+            ],
+            "checks": [
+              {
+                "name": "catalog_products_price_cents_check",
+                "expression": "(price_cents \u003e= 0)"
+              }
+            ]
+          },
+          {
+            "name": "catalog_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "catalog_sessions_expiry_idx",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          }
+        ]
+      },
+      "reason": "Reviewed original first-party SQL and its PostgreSQL catalog; preserve SQL bytes and existing history.",
+      "file": "00001_initial.sql",
+      "sql_sha256": "9159b1bd2b4906ed94f0b21c2a070f269a7c94f6a1ce5a85726b3d340c0a0893"
+    }
+  ]
+}

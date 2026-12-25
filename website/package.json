@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"build":"python3 scripts/build.py","check":"python3 scripts/check.py","verify":"python3 scripts/publish.py --verify-only","publish":"python3 scripts/publish.py","deploy":"wrangler deploy"},"devDependencies":{"wrangler":"4.157.0"}}

@@ -1,0 +1,7 @@
+{
+  "speed": [
+    {"name": "Cicadel", "config": "tuned", "rps": 11217.6, "p95": 254.00},
+    {"name": "Cicadel", "config": "defaults", "rps": 8547, "p95": 339.83},
+    {"name": "Vanilla Django", "config": "6.1", "rps": 1395.9, "p95": 139.49}
+  ]
+}

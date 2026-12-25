@@ -1,0 +1,387 @@
+package views
+
+import (
+	"github.com/cicadalabsmv/cicadel/pkg/flash"
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/form"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/kit"
+)
+
+type resourceCell struct {
+	Text    string
+	Tone    kit.Tone
+	HasTone bool
+}
+
+type resourceTableRow struct {
+	Cells     []resourceCell
+	DetailURL string
+	EditURL   string
+}
+
+type resourceActionView struct {
+	Label   string
+	URL     string
+	Tone    kit.Tone
+	Confirm string
+	Version string
+}
+
+type resourceListPageData struct {
+	Title         string
+	Subtitle      string
+	Singular      string
+	Shell         kit.ShellConfig
+	CSRFToken     string
+	Messages      []flash.Message
+	Scripts       ui.Content
+	ResultsID     string
+	HasSearchBar  bool
+	SearchBar     kit.SearchFilterBarProps
+	UseCardGrid   bool
+	Columns       []kit.Column
+	Rows          []resourceTableRow
+	Cards         []ui.Content
+	EmptyTitle    string
+	EmptyBody     string
+	Pagination    kit.PaginationProps
+	CanCreate     bool
+	CreateURL     string
+	Actions       []resourceActionView
+}
+
+type resourceDetailPageData struct {
+	Title       string
+	Heading     string
+	Singular    string
+	Shell       kit.ShellConfig
+	CSRFToken   string
+	Messages    []flash.Message
+	Breadcrumbs []kit.Breadcrumb
+	Items       []kit.DetailItem
+	EditURL     string
+	DeleteURL   string
+	Actions     []resourceActionView
+	Extra       ui.Content
+}
+
+type resourceFormPageData struct {
+	Title       string
+	Heading     string
+	CardTitle   string
+	Shell       kit.ShellConfig
+	CSRFToken   string
+	Messages    []flash.Message
+	Breadcrumbs []kit.Breadcrumb
+	Form        kit.ModelFormProps
+}
+
+type resourceDeletePageData struct {
+	Title       string
+	Heading     string
+	CardTitle   string
+	Singular    string
+	Shell       kit.ShellConfig
+	CSRFToken   string
+	Messages    []flash.Message
+	Breadcrumbs []kit.Breadcrumb
+	Message     string
+	Items       []kit.DetailItem
+	DeleteURL   string
+	CancelURL   string
+	Version     string
+}
+
+templ resourceActionButtons(actions []resourceActionView, csrf string) {
+	for _, act := range actions {
+		if act.Confirm != "" {
+			@kit.ConfirmAction.Call(kit.ConfirmActionProps{
+				Action:       act.URL,
+				CSRFToken:    csrf,
+				Version:      act.Version,
+				TriggerLabel: act.Label,
+				Title:        act.Label,
+				Message:      act.Confirm,
+				ConfirmLabel: act.Label,
+				Tone:         act.Tone,
+				Size:         "sm",
+			}, ui.NoSlots{})
+		} else {
+			<form method="post" action={ templ.SafeURL(act.URL) } class="inline-flex">
+				@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+				if act.Version != "" {
+					<input type="hidden" name="_version" value={ act.Version }/>
+				}
+				@kit.Button.Call(kit.ButtonProps{
+					Label: act.Label,
+					Type:  "submit",
+					Tone:  act.Tone,
+					Size:  "sm",
+				}, ui.NoSlots{})
+			</form>
+		}
+	}
+}
+
+templ resourceListHeaderActions(p resourceListPageData) {
+	if len(p.Actions) > 0 {
+		@resourceActionButtons(p.Actions, p.CSRFToken)
+	}
+	if p.CanCreate && p.CreateURL != "" {
+		@kit.LinkButton.Call(kit.LinkButtonProps{
+			Label:   "New " + p.Singular,
+			Href:    p.CreateURL,
+			Variant: "primary",
+		}, ui.NoSlots{})
+	}
+}
+
+templ resourceTableRows(rows []resourceTableRow) {
+	for _, row := range rows {
+		<tr class="hover:bg-surface-muted/40 transition-colors">
+			for i, cell := range row.Cells {
+				<td class="px-4 py-3 text-sm text-ink">
+					if i == 0 && row.DetailURL != "" {
+						<a href={ templ.SafeURL(row.DetailURL) } class="font-medium text-brand hover:underline">
+							if cell.HasTone {
+								@kit.Badge.Call(kit.BadgeProps{Label: cell.Text, Tone: cell.Tone}, ui.NoSlots{})
+							} else {
+								{ cell.Text }
+							}
+						</a>
+					} else if cell.HasTone {
+						@kit.Badge.Call(kit.BadgeProps{Label: cell.Text, Tone: cell.Tone}, ui.NoSlots{})
+					} else {
+						{ cell.Text }
+					}
+				</td>
+			}
+			<td class="px-4 py-3 text-end text-sm whitespace-nowrap">
+				<div class="inline-flex items-center gap-3">
+					if row.DetailURL != "" {
+						<a href={ templ.SafeURL(row.DetailURL) } class="font-medium text-ink-muted hover:text-ink">View</a>
+					}
+					if row.EditURL != "" {
+						<a href={ templ.SafeURL(row.EditURL) } class="font-medium text-brand hover:underline">Edit</a>
+					}
+				</div>
+			</td>
+		</tr>
+	}
+}
+
+templ resourceCardItems(cards []ui.Content) {
+	for _, c := range cards {
+		@c
+	}
+}
+
+templ resourceListResults(p resourceListPageData) {
+	if p.UseCardGrid {
+		@kit.CardGrid.Call(
+			kit.CardGridProps{
+				ID:         p.ResultsID,
+				Empty:      len(p.Cards) == 0,
+				EmptyTitle: p.EmptyTitle,
+				EmptyBody:  p.EmptyBody,
+			},
+			kit.CardGridSlots{
+				Children:   ui.Fragment(resourceCardItems(p.Cards)),
+				Pagination: kit.Pagination.Call(p.Pagination, ui.NoSlots{}),
+			},
+		)
+	} else {
+		@kit.DataTable.Call(
+			kit.DataTableProps{
+				ID:         p.ResultsID,
+				Caption:    p.Title,
+				Columns:    p.Columns,
+				Empty:      len(p.Rows) == 0,
+				EmptyTitle: p.EmptyTitle,
+				EmptyBody:  p.EmptyBody,
+			},
+			kit.DataTableSlots{
+				Rows:       ui.Fragment(resourceTableRows(p.Rows)),
+				Pagination: kit.Pagination.Call(p.Pagination, ui.NoSlots{}),
+			},
+		)
+	}
+}
+
+templ resourceListBody(p resourceListPageData) {
+	<div class="space-y-6">
+		@kit.PageHeader.Call(
+			kit.PageHeaderProps{Title: p.Title, Subtitle: p.Subtitle},
+			kit.PageHeaderSlots{Actions: ui.Fragment(resourceListHeaderActions(p))},
+		)
+		if p.HasSearchBar {
+			@kit.SearchFilterBar.Call(p.SearchBar, ui.NoSlots{})
+		}
+		@resourceListResults(p)
+	</div>
+}
+
+templ resourceListPage(p resourceListPageData) {
+	@kit.AppShell.Call(
+		kit.AppShellProps{
+			Title:     p.Title,
+			Shell:     p.Shell,
+			CSRFToken: p.CSRFToken,
+			Messages:  p.Messages,
+		},
+		kit.AppShellSlots{
+			Children: ui.Fragment(resourceListBody(p)),
+			Scripts:  p.Scripts,
+		},
+	)
+}
+
+templ resourceDetailActions(p resourceDetailPageData) {
+	if len(p.Actions) > 0 {
+		@resourceActionButtons(p.Actions, p.CSRFToken)
+	}
+	if p.EditURL != "" {
+		@kit.LinkButton.Call(kit.LinkButtonProps{
+			Label:   "Edit",
+			Href:    p.EditURL,
+			Variant: "outline",
+		}, ui.NoSlots{})
+	}
+	if p.DeleteURL != "" {
+		@kit.LinkButton.Call(kit.LinkButtonProps{
+			Label:   "Delete",
+			Href:    p.DeleteURL,
+			Variant: "danger",
+		}, ui.NoSlots{})
+	}
+}
+
+templ resourceDetailBody(p resourceDetailPageData) {
+	<div class="space-y-6">
+		@kit.PageHeader.Call(
+			kit.PageHeaderProps{
+				Title:       p.Heading,
+				Breadcrumbs: p.Breadcrumbs,
+			},
+			kit.PageHeaderSlots{Actions: ui.Fragment(resourceDetailActions(p))},
+		)
+		@kit.Card.Call(
+			kit.CardProps{},
+			kit.CardSlots{
+				Children: kit.DetailList.Call(kit.DetailListProps{Items: p.Items}, ui.NoSlots{}),
+			},
+		)
+		if !p.Extra.Empty() {
+			<div>@p.Extra</div>
+		}
+	</div>
+}
+
+templ resourceDetailPage(p resourceDetailPageData) {
+	@kit.AppShell.Call(
+		kit.AppShellProps{
+			Title:     p.Title,
+			Shell:     p.Shell,
+			CSRFToken: p.CSRFToken,
+			Messages:  p.Messages,
+		},
+		kit.AppShellSlots{
+			Children: ui.Fragment(resourceDetailBody(p)),
+		},
+	)
+}
+
+templ resourceFormBody(p resourceFormPageData) {
+	<div class="space-y-6">
+		@kit.PageHeader.Call(
+			kit.PageHeaderProps{
+				Title:       p.Heading,
+				Breadcrumbs: p.Breadcrumbs,
+			},
+			kit.PageHeaderSlots{},
+		)
+		@kit.FormCard.Call(
+			kit.FormCardProps{
+				Title: p.CardTitle,
+				Form:  p.Form,
+			},
+			kit.FormCardSlots{},
+		)
+	</div>
+}
+
+templ resourceFormPage(p resourceFormPageData) {
+	@kit.AppShell.Call(
+		kit.AppShellProps{
+			Title:     p.Title,
+			Shell:     p.Shell,
+			CSRFToken: p.CSRFToken,
+			Messages:  p.Messages,
+		},
+		kit.AppShellSlots{
+			Children: ui.Fragment(resourceFormBody(p)),
+		},
+	)
+}
+
+templ resourceDeleteCardBody(p resourceDeletePageData) {
+	<div class="space-y-5">
+		@kit.Alert.Call(
+			kit.AlertProps{
+				Tone:    kit.ToneWarning,
+				Title:   "Confirm deletion",
+				Message: p.Message,
+			},
+			kit.AlertSlots{},
+		)
+		if len(p.Items) > 0 {
+			@kit.DetailList.Call(kit.DetailListProps{Items: p.Items}, ui.NoSlots{})
+		}
+		<form method="post" action={ templ.SafeURL(p.DeleteURL) } class="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+			@form.CSRF.Call(form.CSRFProps{Token: p.CSRFToken}, ui.NoSlots{})
+			if p.Version != "" {
+				<input type="hidden" name="_version" value={ p.Version }/>
+			}
+			@kit.LinkButton.Call(kit.LinkButtonProps{
+				Label:   "Cancel",
+				Href:    p.CancelURL,
+				Variant: "ghost",
+			}, ui.NoSlots{})
+			@kit.Button.Call(kit.ButtonProps{
+				Label:   "Delete " + p.Singular,
+				Type:    "submit",
+				Variant: "danger",
+			}, ui.NoSlots{})
+		</form>
+	</div>
+}
+
+templ resourceDeleteBody(p resourceDeletePageData) {
+	<div class="space-y-6">
+		@kit.PageHeader.Call(
+			kit.PageHeaderProps{
+				Title:       p.Heading,
+				Breadcrumbs: p.Breadcrumbs,
+			},
+			kit.PageHeaderSlots{},
+		)
+		@kit.Card.Call(
+			kit.CardProps{Title: p.CardTitle},
+			kit.CardSlots{Children: ui.Fragment(resourceDeleteCardBody(p))},
+		)
+	</div>
+}
+
+templ resourceDeletePage(p resourceDeletePageData) {
+	@kit.AppShell.Call(
+		kit.AppShellProps{
+			Title:     p.Title,
+			Shell:     p.Shell,
+			CSRFToken: p.CSRFToken,
+			Messages:  p.Messages,
+		},
+		kit.AppShellSlots{
+			Children: ui.Fragment(resourceDeleteBody(p)),
+		},
+	)
+}

@@ -1,0 +1,117 @@
+package kit
+
+import (
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/form"
+)
+
+templ buttonBody(p ButtonProps, _ ui.NoSlots) {
+	<button
+		type={ p.Type }
+		disabled?={ p.Disabled }
+		if p.Name != "" { name={ p.Name } }
+		if p.Value != "" { value={ p.Value } }
+		class={ buttonClass(p.Variant, p.Size) }
+	>{ p.Label }</button>
+}
+
+templ linkButtonBody(p LinkButtonProps, _ ui.NoSlots) {
+	<a href={ p.Href } class={ buttonClass(p.Variant, p.Size) }>{ p.Label }</a>
+}
+
+templ submitBarBody(p SubmitBarProps, s SubmitBarSlots) {
+	<div class="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+		if !s.Extra.Empty() {
+			<div class="me-auto flex flex-wrap items-center gap-2">@s.Extra</div>
+		}
+		if p.CancelHref != "" {
+			<a href={ p.CancelHref } class={ buttonClass("ghost", "md") }>{ p.CancelLabel }</a>
+		}
+		<button type="submit" disabled?={ p.Disabled } class={ buttonClass(p.Variant, "md") }>{ p.SubmitLabel }</button>
+	</div>
+}
+
+templ modelFormBody(p ModelFormProps, s ModelFormSlots) {
+	<div class="space-y-5">
+		if !s.Header.Empty() {
+			<div>@s.Header</div>
+		}
+		if p.Conflict {
+			@Alert.Call(AlertProps{Tone: ToneWarning, Title: "Edit conflict", Message: p.ConflictMessage}, AlertSlots{})
+		}
+		if p.Error != "" {
+			@Alert.Call(AlertProps{Tone: ToneDanger, Message: p.Error}, AlertSlots{})
+		}
+		<form
+			method={ p.Method }
+			if p.Action != "" { action={ p.Action } }
+			if p.Enctype != "" { enctype={ p.Enctype } }
+			if p.HXPost != "" { hx-post={ p.HXPost } }
+			if p.HXTarget != "" { hx-target={ p.HXTarget } }
+			if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+			if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+			class="space-y-4"
+		>
+			if p.Method == "post" {
+				@form.CSRF.Call(form.CSRFProps{Token: p.CSRFToken}, ui.NoSlots{})
+			}
+			if p.Version != "" {
+				<input type="hidden" name="_version" value={ p.Version }/>
+			}
+			for _, f := range p.Fields {
+				<div class="space-y-1.5 [&_label]:block [&_label]:text-sm [&_label]:font-medium [&_label]:text-ink [&_legend]:text-sm [&_legend]:font-medium [&_legend]:text-ink [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:w-full [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:rounded-lg [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:border [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:border-border [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:bg-surface [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:px-3 [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:py-2 [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:text-sm [&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:text-ink [&_select]:w-full [&_select]:rounded-lg [&_select]:border [&_select]:border-border [&_select]:bg-surface [&_select]:px-3 [&_select]:py-2 [&_select]:text-sm [&_select]:text-ink [&_textarea]:w-full [&_textarea]:min-h-24 [&_textarea]:rounded-lg [&_textarea]:border [&_textarea]:border-border [&_textarea]:bg-surface [&_textarea]:px-3 [&_textarea]:py-2 [&_textarea]:text-sm [&_textarea]:text-ink [&_input[type=checkbox]]:size-4 [&_input[type=checkbox]]:accent-brand [&_input[type=radio]]:size-4 [&_input[type=radio]]:accent-brand [&_span[role=alert]]:block [&_span[role=alert]]:text-xs [&_span[role=alert]]:font-medium [&_span[role=alert]]:text-danger [&_span:not([role=alert])]:block [&_span:not([role=alert])]:text-xs [&_span:not([role=alert])]:text-ink-muted">
+					@form.Field.Call(f, ui.NoSlots{})
+				</div>
+			}
+			if !s.Children.Empty() {
+				<div class="space-y-4">@s.Children</div>
+			}
+			@SubmitBar.Call(SubmitBarProps{SubmitLabel: p.SubmitLabel, CancelHref: p.CancelHref, CancelLabel: p.CancelLabel}, SubmitBarSlots{Extra: s.Actions})
+		</form>
+		if !s.Footer.Empty() {
+			<div>@s.Footer</div>
+		}
+	</div>
+}
+
+templ formCardBody(p FormCardProps, s FormCardSlots) {
+	@Card.Call(
+		CardProps{Title: p.Title, Subtitle: p.Subtitle, Compact: p.Compact},
+		CardSlots{
+			Header:   s.Header,
+			Footer:   s.Footer,
+			Children: ModelForm.Call(p.Form, ModelFormSlots{Children: s.Children, Actions: s.Actions}),
+		},
+	)
+}
+
+templ confirmActionBody(p ConfirmActionProps, _ ui.NoSlots) {
+	<details class="relative inline-block">
+		<summary class={ buttonClass(variantFromTone(p.Tone, "danger"), p.Size) + " list-none [&::-webkit-details-marker]:hidden" }>{ p.TriggerLabel }</summary>
+		<div class="mt-2 w-72 rounded-card border border-border bg-surface p-4 shadow-lg space-y-3 z-30">
+			<div class="space-y-1">
+				<p class="text-sm font-semibold text-ink">{ p.Title }</p>
+				if p.Message != "" {
+					<p class="text-xs text-ink-muted">{ p.Message }</p>
+				}
+			</div>
+			<form
+				method="post"
+				action={ p.Action }
+				if p.HXPost != "" { hx-post={ p.HXPost } }
+				if p.HXTarget != "" { hx-target={ p.HXTarget } }
+				if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+				class="flex items-center justify-end gap-2"
+			>
+				@form.CSRF.Call(form.CSRFProps{Token: p.CSRFToken}, ui.NoSlots{})
+				if p.Version != "" {
+					<input type="hidden" name="_version" value={ p.Version }/>
+				}
+				for _, h := range p.Hidden {
+					<input type="hidden" name={ h.Name } value={ h.Value }/>
+				}
+				<button type="submit" class={ buttonClass(variantFromTone(p.Tone, "danger"), "sm") }>{ p.ConfirmLabel }</button>
+			</form>
+		</div>
+	</details>
+}

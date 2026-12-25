@@ -1,0 +1,91 @@
+# Agent instructions (MODULE)
+
+- **Cicadel version:** CICADEL_VERSION_PIN
+- **Database & tests:** Set `DATABASE_URL` when running the server (e.g. `sqlite://./dev.sqlite3` or PostgreSQL). `go test ./...` uses isolated SQLite files automatically via `apptest` (zero DB env needed); set `CICADEL_TEST_DATABASE_URL` for PostgreSQL integration.
+
+## Offline documentation & API lookup
+
+Start with the concise codegen cookbook (`docs/codegen-cookbook.md`) and do not guess Cicadel APIs or rely on external web docs when working offline:
+
+```sh
+go tool cicadel docs codegen
+go tool cicadel docs --list
+go tool cicadel docs <topic>
+go tool cicadel docs --search "<query>" --json
+go list -m -f '{{.Dir}}' github.com/cicadalabsmv/cicadel
+go doc github.com/cicadalabsmv/cicadel/<package>
+```
+
+Check `docs/skills/cicadel-workflow/SKILL.md` and `docs/skills/cicadel-components/SKILL.md` inside the framework module directory for end-to-end and `.templ`/Tailwind guidance.
+
+## Project layout
+
+- `manage.go` — management CLI entrypoint (`go run .` or `go run manage.go`; loads `.env` in dev; env vars win).
+- `project/` — project composition: `application.go` (`Build`), `application_test.go` (starter smoke test), `deps.go` (`Deps`), `apps.go` (`InstalledAppsWithDeps`, `InstalledApps`), `urls.go` (`RootURLsWithDeps`, `RootURLs`), `accounts.go`, `admin.go`, `api.go`, `errors.go`, `logging.go`, `migrations.go`, `events.go`, `settings/`.
+- `project/styles/input.css` & `project/static/app.css` — Tailwind v4 input and compiled output (`ui.css.json`).
+- `apps/<name>/` — application packages (`models.go`, `views.go`, `urls.go`, `app.go`, `migrations/`, `static/`, `*_test.go`). Batch reads/writes across these files instead of inspecting one file per turn.
+- `TESTING.md` & `.env.example` — testing conventions and documented env vars.
+
+## Essential commands
+
+```sh
+go run manage.go describe --json                  # Project snapshot (apps, routes, models, migrations)
+go tool cicadel startapp <name> --crud <Model>    # Scaffold vertical-slice web CRUD app (views.NewResource + ui/kit + admin + tests)
+go tool cicadel startapp <name> --fullstack <Model> # Same as --crud plus api.go wired into OpenAPI
+go tool cicadel startapp <name>                   # Scaffold bare app (--api for JSON API resource)
+go tool cicadel generate crud <app>:<Model> --json # Generate CRUD views, ui/kit templates, optional --admin/--api, tests
+go tool cicadel generate component <app>:<Name> --props "Title:string" --json # Generate ui.Definition + .templ + test
+go tool cicadel generate page <app>:<Name> --shell app --json # Generate ui/kit page handler, .templ, and test
+go tool cicadel ui css install                    # Install pinned Tailwind v4 binary once
+go tool cicadel ui build                          # Compile .templ -> *_templ.go and Tailwind CSS
+go tool cicadel ui check --json                   # Verify templates, CSP rules, CSS, and Go build
+go run manage.go makemigrations <app> [--name <slug>] # Generate recorded migration (also: go run . makemigrations)
+go run manage.go migrate                          # Apply recorded migrations (also: go run . migrate)
+go run manage.go check                            # Run system checks (--skip-db or --deploy)
+CICADEL_DEBUG=true DATABASE_URL=sqlite://./dev.sqlite3 go run . runserver --addr 127.0.0.1:8000 # Run locally (or: cicadel dev --addr 127.0.0.1:8000)
+go test -race ./...                               # Run unit & apptest integration tests (isolated SQLite by default)
+go tool cicadel verify --json                     # Unified verification gate (UI, vet, migrations, check, tests)
+```
+
+## Non-negotiable Cicadel rules
+
+1. **Generate first, batch edits.** Always scaffold with `startapp --crud`/`--fullstack` or `generate crud`/`component`/`page` first, then batch targeted edits to domain logic, policies, and `.templ` markup.
+2. **Never edit generated UI artifacts.** Do not edit `*_templ.go` or `project/static/app.css`. Edit `.templ` and `project/styles/input.css`, then run `go tool cicadel ui build` and `go tool cicadel ui check --json`.
+3. **Never use `AutoMigrate`.** Register models with `cicadel.ModelOf[T]` in `Models()`, generate migrations with `makemigrations`, review the SQL, and apply with `migrate`.
+4. **Fail closed with explicit `Scope` + `Authorize`.** Every `views`, `admin`, and `api` handler/resource must declare explicit tenant/owner scoping (`Scope`) and authorization (`Authorize` / object policy). Never default to allow-all.
+5. **Enforce CSRF and transactions.** Wrap browser mutation routes with `browser.Middleware`, render `sessions.CSRFToken` in a hidden `csrf_token` field on POST forms, and wrap multi-step writes in `database.Atomic`.
+6. **Respect `.templ` & Tailwind rules.** Write complete literal Tailwind classes (never concatenate class names in Go), avoid inline `style="..."` or `<script>`, and avoid decorative uppercase eyebrow/kicker subtext above headings (let headings carry hierarchy directly).
+7. **Commit authored and generated files together.** Always commit `.templ`, `*_templ.go`, `project/static/app.css`, and `migrations/` together. Never commit `.env` or secrets.
+
+## Adding a model-backed feature
+
+1. Run `go tool cicadel startapp <name> --crud <Model>` (or `--fullstack <Model>` / `--api`) — wired automatically via `project.Deps` in `project/apps.go` (`InstalledAppsWithDeps`).
+2. Or define models in `apps/<name>/models.go`, return them from `Models()`, and run `go tool cicadel generate crud <name>:<Model> --admin --api --json`, then batch edits to tighten `Scope`/`Authorize` and UI markup.
+3. Run `go run . makemigrations <name> --name initial && go run . migrate`, then `go tool cicadel ui build && go tool cicadel ui check --json`.
+4. Run `go test -race ./...` and `go tool cicadel verify --json`.
+
+## Starter Wiring Reference
+
+- **`project.Deps` (`project/deps.go`) fields:**
+  - `Settings` (`settings.Settings`), `DB` (`*gorm.DB`), `Aliases` (`*database.Aliases`)
+  - `Accounts` (`*accounts.Service`), `Browser` (`*accounts.Browser`), `Sessions` (`*security.Sessions`)
+  - `Admin` (`*admin.Site`), `API` (`*api.Registry`), `Shell` (`kit.ShellConfig`), `Logger` (`*slog.Logger`)
+  - In offline commands (`routes`, `describe`, `openapi`, `makemigrations`, `check --skip-db`), `DB`, `Accounts`, `Browser`, `Sessions`, and `Admin` are `nil`; `views.NewResource` still builds routes/OpenAPI schemas and fails closed with HTTP `503` if served.
+- **Wiring entrypoints:**
+  - `project/apps.go`: `InstalledAppsWithDeps(deps Deps) ([]cicadel.App, error)` — single-point app, admin (`deps.Admin`), and API (`deps.API`) registration.
+  - `project/urls.go`: `RootURLsWithDeps(deps Deps) ([]urls.Route, error)` — root/dashboard routes and `/api/v1/openapi.json` + `/api/v1/docs/`.
+  - `project/api.go`: `APIOptions() api.OpenAPIOptions` — OpenAPI metadata (`Title`, `Version`, `Prefix: "/api/v1/"`, `EnableUI`).
+- **Sessions (`deps.Sessions` `*security.Sessions`, embeds `*scs.SessionManager`):**
+  - Carts/flash/state: `Get(ctx, key)`, `Put(ctx, key, val)`, `Remove(ctx, key)`, `GetString(ctx, key)`, `GetInt(ctx, key)`, `PopString(ctx, key)`.
+  - Auth & CSRF: `Login(ctx, userID)`, `Logout(ctx)`, `UserID(ctx) int64`, `CSRFToken(ctx) string`, `LoadAndSave`, `CSRF`, `RequireLogin`.
+- **Storage & multipart file uploads (`pkg/storage`, `pkg/forms/upload`):**
+  - Local store: `store, err := storage.NewLocal(dir, maxBytes)` (set `store.BaseURL = "/media/"` if served); methods `Put(ctx, key, r)`, `Open(ctx, key)`, `Delete(ctx, key)`, `URL(ctx, key, storage.URLOptions{})`.
+  - Safe upload parsing: `batch, err := upload.Parse(w, r, upload.Config{MaxBytes, Fields: []upload.Field{{Name, Required, MaxBytes, AllowedTypes}}})`; defer `batch.Close()`, read `batch.Values`, and persist with `stored, err := batch.Save(ctx, store, keyFn)` (always generate app-controlled keys; never trust client filenames).
+- **Default UI components (`pkg/ui/kit`) & Tailwind v4 `@theme` (`project/styles/input.css`, `ui.css.json`):**
+  - Prefer `kit` components over raw unstyled HTML: `AppShell`, `AuthShell`, `MarketingShell`, `PageHeader`, `Section`, `Card`, `CardGrid`, `StatGrid`, `DataTable`, `DetailList`, `Badge`, `Button`, `LinkButton`, `FormCard`, `ModelForm`, `SubmitBar`, `EmptyState`, `Alert`, `FlashBanner`, `Tabs`, `Pagination`, `SearchFilterBar`, `ConfirmAction`.
+  - Colors & radius tokens: `--color-brand`, `--color-brand-fg`, `--color-surface`, `--color-surface-muted`, `--color-border`, `--color-ink`, `--color-ink-muted`, `--color-success`, `--color-warning`, `--color-danger`, `--color-danger-fg`, `--radius-card`.
+  - `ui.css.json` `packages` lists Go module packages scanned for utility classes (includes `github.com/cicadalabsmv/cicadel/pkg/ui/kit` by default; add custom UI library packages there before running `ui build`).
+- **Route, locking & `pkg/apptest` defaults:**
+  - API detail routes include trailing slashes (`/api/v1/<resource>/{id}/`); web detail routes omit trailing slashes (`/<prefix>/{id}`).
+  - Custom `views.Action.Run` callbacks must increment `Version++` explicitly when `VersionField` optimistic locking is enabled, and persist with `tx.Omit(clause.Associations).Save(...)`.
+  - `h := apptest.StartProject(t, project.Build)` uses `t.Setenv` (do not combine with `t.Parallel()`). Client helpers: `h.Client.Get(t, path)`, `PostForm(t, path, vals)`, `SubmitForm(t, page, action, vals)`, `PostMultipart(t, path, fields, files...)`, `SubmitMultipart(t, page, action, fields, files...)`, `CSRFToken(t, page)`, `JSON(t, method, path, val)`. Use `apptest.AssertCRUD`, `apptest.AssertSiteSmoke`, and `accountstest.NewService(t, h.DB)`.

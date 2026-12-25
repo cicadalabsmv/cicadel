@@ -1,0 +1,71 @@
+name: Draft release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing semantic-version tag to build
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  accounts:
+    uses: ./.github/workflows/accounts.yml
+  formsets:
+    uses: ./.github/workflows/formsets.yml
+  installables:
+    uses: ./.github/workflows/migration-installables.yml
+  documentation:
+    uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      verification-only: true
+  build:
+    needs: [verify, accounts, formsets, installables, documentation]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Validate tag and source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          VERIFIED_SHA: ${{ github.sha }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+      - name: Build CLI archives
+        # Build outside the checkout: untracked output would mark the binaries'
+        # VCS stamp as modified and their version as "+dirty".
+        env:
+          DIST: ${{ runner.temp }}/dist
+        run: |
+          mkdir -p "$DIST"
+          test -z "$(git status --porcelain)"
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -o "$DIST/cicadel-$os-$arch" ./cmd/cicadel
+            done
+          done
+          test -z "$(git status --porcelain)"
+          for binary in "$DIST"/cicadel-*; do
+            version=$(go version -m "$binary" | awk '$1=="mod" {print $3}')
+            test "$version" = "${{ inputs.tag }}" || { echo "$binary has version $version"; exit 1; }
+          done
+          cd "$DIST"
+          sha256sum cicadel-* > SHA256SUMS
+      - name: Create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          DIST: ${{ runner.temp }}/dist
+        run: gh release create "$RELEASE_TAG" "$DIST"/* --verify-tag --draft --title "$RELEASE_TAG" --notes-file CHANGELOG.md

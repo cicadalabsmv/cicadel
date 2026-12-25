@@ -1,0 +1,38 @@
+:host, body {
+  color: #e8eef4;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+body { background: #121922; }
+main, .error, .pill {
+  color: #e8eef4;
+  background: #192330;
+  border: 1px solid #405167;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 12px 48px #0005;
+}
+main { margin: 5vh auto; max-width: 70rem; }
+.error, .pill { position: fixed; z-index: 2147483647; }
+.error {
+  inset: 5vh 5vw;
+  overflow: auto;
+  box-shadow: 0 0 0 100vmax #080d16b8;
+}
+h1 { color: #ffa58c; font-size: 1.4rem; margin-top: 0; }
+pre { font: 14px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pill { right: 1rem; bottom: 1rem; padding: .4rem 1rem; border-radius: 2rem; }
+.runtime {
+  position: fixed;
+  z-index: 2147483647;
+  right: 1rem;
+  bottom: 1rem;
+  max-width: min(32rem, 85vw);
+  border: 1px solid #fb997f;
+  border-radius: .75rem;
+  background: #311f22;
+  color: #ffe1db;
+  box-shadow: 0 8px 32px #0005;
+  padding: .6rem 1rem;
+}
+.runtime summary { cursor: pointer; font-weight: 600; }
+.runtime pre { margin: .75rem 0 0; }

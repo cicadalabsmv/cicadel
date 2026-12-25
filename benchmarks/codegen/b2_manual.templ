@@ -1,0 +1,270 @@
+package codegenbench
+
+import (
+	"fmt"
+
+	"github.com/cicadalabsmv/cicadel/pkg/flash"
+	"github.com/cicadalabsmv/cicadel/pkg/forms"
+	"github.com/cicadalabsmv/cicadel/pkg/paginate"
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/form"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+	"github.com/cicadalabsmv/cicadel/pkg/views"
+)
+
+templ b2PreNav() {
+	<header class="border-b px-6 py-3 flex items-center justify-between">
+		<a href="/tasks/" class="font-bold">Tracker</a>
+		<nav class="flex gap-4 text-sm">
+			<a href="/tasks/">Tasks</a>
+			<a href="/projects/">Projects</a>
+		</nav>
+	</header>
+}
+
+templ b2PreProjListPage(page paginate.Page[SaasProject], search string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Projects", Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreProjListBody(page, search)),
+	})
+}
+
+templ b2PreProjListBody(page paginate.Page[SaasProject], search string) {
+	<main class="max-w-4xl mx-auto p-6 space-y-4">
+		<div class="flex items-center justify-between">
+			<h1 class="text-2xl font-semibold">Projects</h1>
+			<a href="/projects/new">New Project</a>
+		</div>
+		<form method="get" action="/projects/">
+			<input type="search" name="q" value={ search } placeholder="Search projects..."/>
+			<button type="submit">Filter</button>
+		</form>
+		<table>
+			<thead><tr><th>ID</th><th>Name</th><th>Code</th><th>Actions</th></tr></thead>
+			<tbody>
+				for _, p := range page.Items {
+					<tr>
+						<td>{ fmt.Sprintf("%d", p.ID) }</td>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/projects/%d", p.ID)) }>{ p.Name }</a></td>
+						<td>{ p.Code }</td>
+						<td>
+							<a href={ templ.SafeURL(fmt.Sprintf("/projects/%d", p.ID)) }>View</a>
+							<a href={ templ.SafeURL(fmt.Sprintf("/projects/%d/edit", p.ID)) }>Edit</a>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@paginate.Nav.Call(paginate.Navigation(page), ui.NoSlots{})
+	</main>
+}
+
+templ b2PreProjDetailPage(p *SaasProject, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: p.Name + " — Projects", Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreProjDetailBody(p)),
+	})
+}
+
+templ b2PreProjDetailBody(p *SaasProject) {
+	<main class="max-w-3xl mx-auto p-6 space-y-4">
+		<a href="/projects/">Back to Projects</a>
+		<h1>{ p.Name }</h1>
+		<dl>
+			<dt>ID</dt><dd>{ fmt.Sprintf("%d", p.ID) }</dd>
+			<dt>Name</dt><dd>{ p.Name }</dd>
+			<dt>Code</dt><dd>{ p.Code }</dd>
+		</dl>
+		<div class="flex gap-3">
+			<a href={ templ.SafeURL(fmt.Sprintf("/projects/%d/edit", p.ID)) }>Edit</a>
+			<a href={ templ.SafeURL(fmt.Sprintf("/projects/%d/delete", p.ID)) }>Delete</a>
+		</div>
+	</main>
+}
+
+templ b2PreProjFormPage(title string, action string, cancelURL string, state views.FormState[SaasProject], csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreProjFormBody(title, action, cancelURL, state, csrf)),
+	})
+}
+
+templ b2PreProjFormBody(title string, action string, cancelURL string, state views.FormState[SaasProject], csrf string) {
+	<main class="max-w-2xl mx-auto p-6 space-y-4">
+		<h1>{ title }</h1>
+		if state.Conflict {
+			<p role="alert">This project changed while you were editing.</p>
+		}
+		<form method="post" action={ templ.SafeURL(action) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if state.Version != "" {
+				<input type="hidden" name="_version" value={ state.Version }/>
+			}
+			@form.Field.Call(form.FieldProps{ID: "id_name", Name: "name", Label: "Name", Value: state.Values.Get("name"), Error: state.Errors["name"], Required: true, MaxLength: 160}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_code", Name: "code", Label: "Code", Value: state.Values.Get("code"), Error: state.Errors["code"], Required: true, MaxLength: 40}, ui.NoSlots{})
+			<button type="submit">Save Project</button>
+			<a href={ templ.SafeURL(cancelURL) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b2PreProjDeletePage(p *SaasProject, version string, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Delete " + p.Name, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreProjDeleteBody(p, version, csrf)),
+	})
+}
+
+templ b2PreProjDeleteBody(p *SaasProject, version string, csrf string) {
+	<main class="max-w-xl mx-auto p-6 space-y-4">
+		<h1>Delete { p.Name }?</h1>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/projects/%d/delete", p.ID)) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if version != "" {
+				<input type="hidden" name="_version" value={ version }/>
+			}
+			<button type="submit">Confirm Delete</button>
+			<a href={ templ.SafeURL(fmt.Sprintf("/projects/%d", p.ID)) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b2PreTaskResults(page paginate.Page[SaasTask], projLabels map[int64]string) {
+	<div id="saas_tasks-results">
+		<table>
+			<thead><tr><th>ID</th><th>Title</th><th>Project</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead>
+			<tbody>
+				for _, t := range page.Items {
+					<tr>
+						<td>{ fmt.Sprintf("%d", t.ID) }</td>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/tasks/%d", t.ID)) }>{ t.Title }</a></td>
+						<td>{ projLabels[t.ProjectID] }</td>
+						<td>{ t.Status }</td>
+						<td>{ t.Priority }</td>
+						<td>
+							<a href={ templ.SafeURL(fmt.Sprintf("/tasks/%d", t.ID)) }>View</a>
+							<a href={ templ.SafeURL(fmt.Sprintf("/tasks/%d/edit", t.ID)) }>Edit</a>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@paginate.Nav.Call(paginate.Navigation(page), ui.NoSlots{})
+	</div>
+}
+
+templ b2PreTaskListPage(page paginate.Page[SaasTask], projLabels map[int64]string, projChoices []forms.Choice, search string, projFilter string, statusFilter string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Tasks", Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreTaskListBody(page, projLabels, projChoices, search, projFilter, statusFilter)),
+	})
+}
+
+templ b2PreTaskListBody(page paginate.Page[SaasTask], projLabels map[int64]string, projChoices []forms.Choice, search string, projFilter string, statusFilter string) {
+	<main class="max-w-4xl mx-auto p-6 space-y-4">
+		<div class="flex items-center justify-between">
+			<h1 class="text-2xl font-semibold">Tasks</h1>
+			<a href="/tasks/new">New Task</a>
+		</div>
+		<form method="get" action="/tasks/" hx-get="/tasks/" hx-target="#saas_tasks-results" hx-swap="outerHTML">
+			<input type="search" name="q" value={ search } placeholder="Search tasks..."/>
+			<select name="project_id">
+				<option value="">All projects</option>
+				for _, ch := range projChoices {
+					<option value={ ch.Value } selected?={ ch.Value == projFilter }>{ ch.Label }</option>
+				}
+			</select>
+			<select name="status">
+				<option value="">All statuses</option>
+				<option value="open" selected?={ statusFilter == "open" }>Open</option>
+				<option value="in_progress" selected?={ statusFilter == "in_progress" }>In Progress</option>
+				<option value="done" selected?={ statusFilter == "done" }>Done</option>
+			</select>
+			<button type="submit">Apply</button>
+		</form>
+		@b2PreTaskResults(page, projLabels)
+	</main>
+}
+
+templ b2PreTaskDetailPage(t *SaasTask, projLabel string, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: t.Title + " — Tasks", CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreTaskDetailBody(t, projLabel, csrf)),
+	})
+}
+
+templ b2PreTaskDetailBody(t *SaasTask, projLabel string, csrf string) {
+	<main class="max-w-3xl mx-auto p-6 space-y-4">
+		<a href="/tasks/">Back to Tasks</a>
+		<h1>{ t.Title }</h1>
+		<dl>
+			<dt>ID</dt><dd>{ fmt.Sprintf("%d", t.ID) }</dd>
+			<dt>Title</dt><dd>{ t.Title }</dd>
+			<dt>Project</dt><dd>{ projLabel }</dd>
+			<dt>Status</dt><dd>{ t.Status }</dd>
+			<dt>Priority</dt><dd>{ t.Priority }</dd>
+			<dt>Notes</dt><dd>{ t.Notes }</dd>
+		</dl>
+		<div class="flex gap-3">
+			<a href={ templ.SafeURL(fmt.Sprintf("/tasks/%d/edit", t.ID)) }>Edit</a>
+			<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tasks/%d/complete", t.ID)) }>
+				@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+				<button type="submit">Mark complete</button>
+			</form>
+			<a href={ templ.SafeURL(fmt.Sprintf("/tasks/%d/delete", t.ID)) }>Delete</a>
+		</div>
+	</main>
+}
+
+templ b2PreTaskFormPage(title string, action string, cancelURL string, state views.FormState[SaasTask], projChoices []forms.Choice, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreTaskFormBody(title, action, cancelURL, state, projChoices, csrf)),
+	})
+}
+
+templ b2PreTaskFormBody(title string, action string, cancelURL string, state views.FormState[SaasTask], projChoices []forms.Choice, csrf string) {
+	<main class="max-w-2xl mx-auto p-6 space-y-4">
+		<h1>{ title }</h1>
+		if state.Conflict {
+			<p role="alert">This task changed while you were editing. Review and resubmit.</p>
+		}
+		if state.Errors[""] != "" {
+			<p role="alert">{ state.Errors[""] }</p>
+		}
+		<form method="post" action={ templ.SafeURL(action) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if state.Version != "" {
+				<input type="hidden" name="_version" value={ state.Version }/>
+			}
+			@form.Field.Call(form.FieldProps{ID: "id_title", Name: "title", Label: "Title", Value: state.Values.Get("title"), Error: state.Errors["title"], Required: true, MaxLength: 200}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_project_id", Name: "project_id", Label: "Project", Type: "select", Value: state.Values.Get("project_id"), Error: state.Errors["project_id"], Required: true, Choices: projChoices}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_status", Name: "status", Label: "Status", Type: "select", Value: state.Values.Get("status"), Error: state.Errors["status"], Choices: []forms.Choice{{Value: "open", Label: "Open"}, {Value: "in_progress", Label: "In Progress"}, {Value: "done", Label: "Done"}}}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_priority", Name: "priority", Label: "Priority", Type: "select", Value: state.Values.Get("priority"), Error: state.Errors["priority"], Choices: []forms.Choice{{Value: "low", Label: "Low"}, {Value: "normal", Label: "Normal"}, {Value: "high", Label: "High"}}}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_notes", Name: "notes", Label: "Notes", Value: state.Values.Get("notes"), Error: state.Errors["notes"], Multiline: true, MaxLength: 5000}, ui.NoSlots{})
+			<button type="submit">Save Task</button>
+			<a href={ templ.SafeURL(cancelURL) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b2PreTaskDeletePage(t *SaasTask, version string, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Delete " + t.Title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b2PreNav()),
+		Children: ui.Fragment(b2PreTaskDeleteBody(t, version, csrf)),
+	})
+}
+
+templ b2PreTaskDeleteBody(t *SaasTask, version string, csrf string) {
+	<main class="max-w-xl mx-auto p-6 space-y-4">
+		<h1>Delete { t.Title }?</h1>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/tasks/%d/delete", t.ID)) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if version != "" {
+				<input type="hidden" name="_version" value={ version }/>
+			}
+			<button type="submit">Confirm Delete</button>
+			<a href={ templ.SafeURL(fmt.Sprintf("/tasks/%d", t.ID)) }>Cancel</a>
+		</form>
+	</main>
+}

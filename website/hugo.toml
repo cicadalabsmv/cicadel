@@ -1,0 +1,14 @@
+baseURL = 'https://cicadel.dev/'
+title = 'Cicadel documentation'
+locale = 'en'
+disableKinds = ['taxonomy', 'term', 'RSS']
+[markup.highlight]
+style = 'github-dark'
+noClasses = false
+[markup.goldmark.renderer]
+unsafe = false
+[markup.tableOfContents]
+startLevel = 2
+endLevel = 3
+[outputs]
+home = ['HTML', 'JSON']

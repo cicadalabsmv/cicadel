@@ -1,0 +1,261 @@
+package admin
+
+import "strconv"
+import "github.com/cicadalabsmv/cicadel/pkg/paginate"
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+import field "github.com/cicadalabsmv/cicadel/pkg/ui/form"
+import "github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+
+templ adminPage(p page) {
+ @layout.Page.Call(layout.Props{Title:p.Title},layout.Slots{Scripts:p.scripts(),Children:ui.Fragment(adminBody(p))})
+}
+
+templ adminBody(p page) {
+ if p.Index != "" {
+  <nav aria-label="Breadcrumb"><a href={ p.Index }>Administration</a></nav>
+ }
+ <h1>{ p.Title }</h1>
+ if p.History != "" {
+  <a href={ p.History }>History</a>
+ }
+ if p.Error!="" {
+ <p role="alert">{ p.Error }</p>
+ }
+ <form method="post">
+  @field.CSRF.Call(field.CSRFProps{Token:p.CSRF},ui.NoSlots{})
+  if p.Version != "" {
+   <input type="hidden" name="_version" value={ p.Version }/>
+  }
+  for _, item := range p.Items {
+   if item.ReadOnly != nil {
+    <div class="admin-readonly" data-readonly={ item.ReadOnly.Name }>
+     <span id={ "readonly-" + item.ReadOnly.Name }>{ item.ReadOnly.Label }</span>
+     <output aria-labelledby={ "readonly-" + item.ReadOnly.Name }>{ item.ReadOnly.Value }</output>
+    </div>
+   } else if item.Autocomplete != nil {
+    @adminAutocomplete(*item.Autocomplete)
+   } else if item.Control != nil {
+    @field.Field.Call(*item.Control,ui.NoSlots{})
+   }
+  }
+  for _, inline := range p.Inlines {
+   @inline
+  }
+  <button>Save</button>
+ </form>
+ if p.ID!="" {
+  <form method="post" action={ p.Base+"/"+p.ID+"/delete" }>
+   @field.CSRF.Call(field.CSRFProps{Token:p.CSRF},ui.NoSlots{})
+   if p.Version != "" {
+    <input type="hidden" name="_version" value={ p.Version }/>
+   }
+   <button>Delete</button>
+  </form>
+ }
+ <a href={ p.Base+"/" }>Back</a>
+}
+
+templ adminAutocomplete(a autocompleteFieldView) {
+ <div class="admin-autocomplete" data-autocomplete={ a.URL }>
+  <label for={ a.ID }>{ a.Label }</label>
+  <input id={ a.ID + "-search" } type="search" name="q" maxlength="200" autocomplete="off" placeholder={ "Search " + a.Label } aria-label={ "Search " + a.Label } aria-controls={ a.ID } hx-get={ a.HXURL } hx-include={ "#" + a.ID } hx-trigger="input changed delay:200ms, search" hx-target={ "#" + a.ID } hx-swap="innerHTML"/>
+  <select id={ a.ID } name={ a.Name } required?={ a.Required } aria-describedby={ a.describedBy() } aria-invalid={ strconv.FormatBool(a.Error != "") }>
+   @adminAutocompleteOptions(a.Options)
+  </select>
+  if a.Error != "" {
+   <span id={ a.ID + "-error" } role="alert">{ a.Error }</span>
+  }
+ </div>
+}
+
+templ adminAutocompleteOptions(o autocompleteOptionsView) {
+ if !o.Required {
+  <option value="">—</option>
+ } else if !o.HasSelected {
+  <option value="">Select…</option>
+ }
+ for _, opt := range o.Options {
+  <option value={ opt.Value } selected?={ opt.Selected }>{ opt.Label }</option>
+ }
+}
+
+templ adminList(p listPage) {
+ @layout.Page.Call(layout.Props{Title:p.Title,Messages:p.Messages},layout.Slots{Children:ui.Fragment(adminListBody(p))})
+}
+
+templ adminListBody(p listPage) {
+ if p.Index != "" {
+  <nav aria-label="Breadcrumb"><a href={ p.Index }>Administration</a></nav>
+ }
+ <h1>{ p.Title }</h1>
+ if p.Error!="" {
+ <p role="alert">{ p.Error }</p>
+ }
+ <a href={ p.Base+"/new" }>Create</a>
+ if p.Searchable || len(p.Filters) > 0 {
+  <form method="get" action={ p.Base+"/" } role="search">
+   if p.Searchable {
+    <label for="admin-search">Search</label>
+    <input id="admin-search" type="search" name="q" value={ p.Search } maxlength="200"/>
+   }
+   for _, f := range p.Filters {
+    <label for={ "admin-filter-"+f.Name }>{ f.Label }</label>
+    <select id={ "admin-filter-"+f.Name } name={ f.Name }>
+     <option value="">All</option>
+     for _, c := range f.Choices {
+      if c.Value == f.Selected {
+       <option value={ c.Value } selected>{ c.Label }</option>
+      } else {
+       <option value={ c.Value }>{ c.Label }</option>
+      }
+     }
+    </select>
+   }
+   if p.Order != "" {
+    <input type="hidden" name="o" value={ p.Order }/>
+   }
+   <button>Apply</button>
+   <a href={ p.Base+"/" }>Clear</a>
+  </form>
+ }
+ if !p.OmitResultCount {
+  if p.Total == 1 {
+   <p>1 result</p>
+  } else {
+   <p>{ strconv.FormatInt(p.Total,10) } results</p>
+  }
+ }
+ <form method="post" action={ p.ActionURL } id="admin-actions">
+  @field.CSRF.Call(field.CSRFProps{Token:p.CSRF},ui.NoSlots{})
+  if len(p.Actions) > 0 {
+   <label for="admin-action">Action</label>
+   <select id="admin-action" name="action">
+    for _, a := range p.Actions {
+     <option value={ a.Name }>{ a.Label }</option>
+    }
+   </select>
+   <button>Run</button>
+  }
+  <table>
+   <thead><tr>
+    if len(p.Actions) > 0 {
+     <th><span>Select</span></th>
+    }
+    for _, c := range p.Columns {
+     if c.SortURL != "" {
+      if c.Sort != "" {
+       <th aria-sort={ c.Sort }><a href={ c.SortURL }>{ c.Label }</a></th>
+      } else {
+       <th><a href={ c.SortURL }>{ c.Label }</a></th>
+      }
+     } else {
+      <th>{ c.Label }</th>
+     }
+    }
+    <th>Edit</th>
+   </tr></thead>
+   <tbody>
+    for _, row := range p.Rows {
+     <tr>
+      if len(p.Actions) > 0 {
+       <td><input type="checkbox" name="_selected" value={ row.ID } aria-label={ "Select "+row.ID }/></td>
+      }
+      for _, value := range row.Values {
+ <td>{ value }</td>
+ }
+      <td><a href={ p.Base+"/"+row.ID }>Edit</a></td>
+     </tr>
+    }
+   </tbody>
+  </table>
+ </form>
+ if p.Paged {
+  @paginate.Nav.Call(p.Nav,ui.NoSlots{})
+ }
+}
+
+templ adminIndex(p indexPage) {
+ @layout.Page.Call(layout.Props{Title:p.Title},layout.Slots{Children:ui.Fragment(adminIndexBody(p))})
+}
+
+templ adminIndexBody(p indexPage) {
+ <h1>{ p.Title }</h1>
+ if len(p.Models) == 0 {
+  <p>You do not have permission to manage any models.</p>
+ } else {
+  <ul>
+   for _, m := range p.Models {
+    <li><a href={ m.URL }>{ m.Title }</a></li>
+   }
+  </ul>
+ }
+ <h2>My recent actions</h2>
+ if len(p.Recent) == 0 {
+  <p>None yet.</p>
+ } else {
+  <ul>
+   for _, e := range p.Recent {
+    <li>
+     { e.Action } { e.Model }:
+     if e.URL != "" {
+      <a href={ e.URL }>{ e.Label }</a>
+     } else {
+      <span>{ e.Label }</span>
+     }
+    </li>
+   }
+  </ul>
+ }
+ <a href={ p.LogURL }>Change log</a>
+}
+
+templ adminLog(p logPage) {
+ @layout.Page.Call(layout.Props{Title:p.Title},layout.Slots{Children:ui.Fragment(adminLogBody(p))})
+}
+
+templ adminLogBody(p logPage) {
+ <nav aria-label="Breadcrumb">
+  if p.Index != "" {
+   <a href={ p.Index }>Administration</a>
+  }
+ </nav>
+ <h1>{ p.Title }</h1>
+ if len(p.Entries) == 0 {
+  <p>No changes have been recorded.</p>
+ } else {
+  <table>
+   <thead><tr>
+    <th>Time</th>
+    <th>User</th>
+    <th>Action</th>
+    if p.Models {
+     <th>Model</th>
+     <th>Object</th>
+    }
+    <th>Fields</th>
+   </tr></thead>
+   <tbody>
+    for _, e := range p.Entries {
+     <tr>
+      <td>{ e.Time }</td>
+      <td>{ e.Actor }</td>
+      <td>{ e.Action }</td>
+      if p.Models {
+       <td>{ e.Model }</td>
+       if e.URL != "" {
+        <td><a href={ e.URL }>{ e.Label }</a></td>
+       } else {
+        <td>{ e.Label }</td>
+       }
+      }
+      <td>{ e.Fields }</td>
+     </tr>
+    }
+   </tbody>
+  </table>
+ }
+ if p.Older != "" {
+  <a href={ p.Older }>Older entries</a>
+ }
+ <a href={ p.Back }>Back</a>
+}

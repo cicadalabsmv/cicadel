@@ -1,0 +1,5533 @@
+{
+  "format": 1,
+  "app": "accounts",
+  "entries": [
+    {
+      "version": 1,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          }
+        ]
+      },
+      "reason": "Reviewed original first-party SQL and its PostgreSQL catalog; preserve SQL bytes and existing history.",
+      "file": "001_accounts.sql",
+      "sql_sha256": "8e85a86dff8abdb6a0dcb7ed94e2030811066db99cc68b9958a2921d042b2f37"
+    },
+    {
+      "version": 2,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          }
+        ]
+      },
+      "reason": "Reviewed original first-party SQL and its PostgreSQL catalog; preserve SQL bytes and existing history.",
+      "file": "002_browser_sessions.sql",
+      "sql_sha256": "cbb89a2375c3c46c3d568045fa865bbf79f3bbd0201c55605be8dcdebff85c8f"
+    },
+    {
+      "version": 3,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          }
+        ]
+      },
+      "reason": "Reviewed first-party SQL for external sign-in identities (DX-01) against its PostgreSQL catalog.",
+      "file": "003_identities.sql",
+      "sql_sha256": "c6537449583e4b67f8aa7f9f65a7f9f5e0f98e29787bec93f685ef0d4009dbf3"
+    },
+    {
+      "version": 4,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          }
+        ]
+      },
+      "reason": "Staff and superuser flags and audited impersonation sessions (DX-13)",
+      "file": "004_staff_impersonation.sql",
+      "sql_sha256": "859f1892d211a873950e94283e3381a500ab71d6dac4ac57d6c30964e5cb103a"
+    },
+    {
+      "version": 5,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              },
+              {
+                "name": "backend",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": "password"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "first_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "last_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "date_joined",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              },
+              {
+                "name": "accounts_users_username_normalized",
+                "columns": [
+                  "username"
+                ],
+                "expressions": [
+                  "lower(btrim(username))"
+                ]
+              },
+              {
+                "name": "accounts_users_email_normalized",
+                "unique": true,
+                "columns": [
+                  "email"
+                ],
+                "expressions": [
+                  "lower(btrim(email))"
+                ],
+                "where": "btrim(email) \u003c\u003e ''"
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          }
+        ]
+      },
+      "reason": "Reviewed additive account metadata, normalized unique identifiers and session backend attribution; collisions must be resolved before applying.",
+      "file": "005_user_identity.sql",
+      "sql_sha256": "640eae2ccf734a8e995cb8da9283607b1bd479caa8870507984f3c4c566d2d0a"
+    },
+    {
+      "version": 6,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              },
+              {
+                "name": "backend",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": "password"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "first_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "last_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "date_joined",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              },
+              {
+                "name": "accounts_users_username_normalized",
+                "columns": [
+                  "username"
+                ],
+                "expressions": [
+                  "lower(btrim(username))"
+                ]
+              },
+              {
+                "name": "accounts_users_email_normalized",
+                "unique": true,
+                "columns": [
+                  "email"
+                ],
+                "expressions": [
+                  "lower(btrim(email))"
+                ],
+                "where": "btrim(email) \u003c\u003e ''"
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_verifications",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "purpose",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "pending_email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_verifications_expires",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_verifications_pending_email",
+                "unique": true,
+                "columns": [
+                  "pending_email"
+                ],
+                "expressions": [
+                  "lower(pending_email)"
+                ],
+                "where": "pending_email\u003c\u003e''"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_verifications_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          }
+        ]
+      },
+      "reason": "Public registration and email verification with expiring single-use challenges",
+      "file": "006_email_verification.sql",
+      "sql_sha256": "c017325aaadd8f539803a18dcb7505803f12884d7a28e66bea28ee742bf315da"
+    },
+    {
+      "version": 7,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_grant_audit",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "changed_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "actor_id",
+                "type": "int64"
+              },
+              {
+                "name": "kind",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64"
+              },
+              {
+                "name": "user_id",
+                "type": "int64"
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "added",
+                "type": "bool",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permission_catalog",
+            "columns": [
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "source",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "model",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "action",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_permissions_permission_idx",
+                "columns": [
+                  "permission"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              },
+              {
+                "name": "backend",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": "password"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_user_permissions",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_user_permissions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "first_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "last_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "date_joined",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              },
+              {
+                "name": "accounts_users_username_normalized",
+                "columns": [
+                  "username"
+                ],
+                "expressions": [
+                  "lower(btrim(username))"
+                ]
+              },
+              {
+                "name": "accounts_users_email_normalized",
+                "unique": true,
+                "columns": [
+                  "email"
+                ],
+                "expressions": [
+                  "lower(btrim(email))"
+                ],
+                "where": "btrim(email) \u003c\u003e ''"
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_verifications",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "purpose",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "pending_email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_verifications_expires",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_verifications_pending_email",
+                "unique": true,
+                "columns": [
+                  "pending_email"
+                ],
+                "expressions": [
+                  "lower(pending_email)"
+                ],
+                "where": "pending_email\u003c\u003e''"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_verifications_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          }
+        ]
+      },
+      "reason": "Direct user grants and recorded model permission catalog",
+      "file": "007_authorization.sql",
+      "sql_sha256": "f53e761b6993e0abb34cc5b173bfde2a24109c35cd756e8f5ca448dc7d17d282"
+    },
+    {
+      "version": 8,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_api_tokens",
+            "columns": [
+              {
+                "name": "id",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "custom": {
+                  "name": "accounts_api_token_scopes",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "scopes",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "secret_hash",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "created_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "expires_at",
+                "type": "time"
+              },
+              {
+                "name": "last_used_at",
+                "type": "time"
+              },
+              {
+                "name": "revoked_at",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_api_tokens_user_idx",
+                "columns": [
+                  "user_id"
+                ]
+              },
+              {
+                "name": "accounts_api_tokens_expiry_idx",
+                "columns": [
+                  "expires_at"
+                ],
+                "where": "expires_at IS NOT NULL"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_api_tokens_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_grant_audit",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "changed_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "actor_id",
+                "type": "int64"
+              },
+              {
+                "name": "kind",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64"
+              },
+              {
+                "name": "user_id",
+                "type": "int64"
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "added",
+                "type": "bool",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permission_catalog",
+            "columns": [
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "source",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "model",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "action",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_permissions_permission_idx",
+                "columns": [
+                  "permission"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              },
+              {
+                "name": "backend",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": "password"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_user_permissions",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_user_permissions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "first_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "last_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "date_joined",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              },
+              {
+                "name": "accounts_users_username_normalized",
+                "columns": [
+                  "username"
+                ],
+                "expressions": [
+                  "lower(btrim(username))"
+                ]
+              },
+              {
+                "name": "accounts_users_email_normalized",
+                "unique": true,
+                "columns": [
+                  "email"
+                ],
+                "expressions": [
+                  "lower(btrim(email))"
+                ],
+                "where": "btrim(email) \u003c\u003e ''"
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_verifications",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "purpose",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "pending_email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_verifications_expires",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_verifications_pending_email",
+                "unique": true,
+                "columns": [
+                  "pending_email"
+                ],
+                "expressions": [
+                  "lower(pending_email)"
+                ],
+                "where": "pending_email\u003c\u003e''"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_verifications_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          }
+        ]
+      },
+      "reason": "Reviewed additive API token table, indexed lookup, expiry and user cascade",
+      "file": "008_api_tokens.sql",
+      "sql_sha256": "24ed6adfc87e1360cdee806741973fa648ab9c731ec1751be861b1a296b55b03"
+    },
+    {
+      "version": 9,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_api_tokens",
+            "columns": [
+              {
+                "name": "id",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "custom": {
+                  "name": "accounts_api_token_scopes",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "scopes",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "secret_hash",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "created_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "expires_at",
+                "type": "time"
+              },
+              {
+                "name": "last_used_at",
+                "type": "time"
+              },
+              {
+                "name": "revoked_at",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_api_tokens_user_idx",
+                "columns": [
+                  "user_id"
+                ]
+              },
+              {
+                "name": "accounts_api_tokens_expiry_idx",
+                "columns": [
+                  "expires_at"
+                ],
+                "where": "expires_at IS NOT NULL"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_api_tokens_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_grant_audit",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "changed_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "actor_id",
+                "type": "int64"
+              },
+              {
+                "name": "kind",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64"
+              },
+              {
+                "name": "user_id",
+                "type": "int64"
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "added",
+                "type": "bool",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permission_catalog",
+            "columns": [
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "source",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "model",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "action",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_permissions_permission_idx",
+                "columns": [
+                  "permission"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              },
+              {
+                "name": "backend",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": "password"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_user_permissions",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_user_permissions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "first_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "last_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "date_joined",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "registration_expires",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              },
+              {
+                "name": "accounts_users_username_normalized",
+                "columns": [
+                  "username"
+                ],
+                "expressions": [
+                  "lower(btrim(username))"
+                ]
+              },
+              {
+                "name": "accounts_users_email_normalized",
+                "unique": true,
+                "columns": [
+                  "email"
+                ],
+                "expressions": [
+                  "lower(btrim(email))"
+                ],
+                "where": "btrim(email) \u003c\u003e ''"
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_verifications",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "purpose",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "pending_email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_verifications_expires",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_verifications_pending_email",
+                "unique": true,
+                "columns": [
+                  "pending_email"
+                ],
+                "expressions": [
+                  "lower(pending_email)"
+                ],
+                "where": "pending_email\u003c\u003e''"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_verifications_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          }
+        ]
+      },
+      "reason": "Reviewed additive pending-registration expiry and per-registration password hash",
+      "file": "009_registration_claims.sql",
+      "sql_sha256": "16cffb846c86e7681bd9b1cee032760ebefebb00038b15cc16d16e4d72cd47fc"
+    },
+    {
+      "version": 10,
+      "schema": {
+        "tables": [
+          {
+            "name": "accounts_api_tokens",
+            "columns": [
+              {
+                "name": "id",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "custom": {
+                  "name": "accounts_api_token_scopes",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "scopes",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "secret_hash",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "created_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "expires_at",
+                "type": "time"
+              },
+              {
+                "name": "last_used_at",
+                "type": "time"
+              },
+              {
+                "name": "revoked_at",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_api_tokens_user_idx",
+                "columns": [
+                  "user_id"
+                ]
+              },
+              {
+                "name": "accounts_api_tokens_expiry_idx",
+                "columns": [
+                  "expires_at"
+                ],
+                "where": "expires_at IS NOT NULL"
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_api_tokens_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_browser_sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_browser_sessions_expiry",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_grant_audit",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "changed_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "actor_id",
+                "type": "int64"
+              },
+              {
+                "name": "kind",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64"
+              },
+              {
+                "name": "user_id",
+                "type": "int64"
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "added",
+                "type": "bool",
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_groups",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "name",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_groups_name_key",
+                "unique": true,
+                "columns": [
+                  "name"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_identities",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "provider",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "subject",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "custom": {
+                  "name": "accounts_identity_claims",
+                  "version": 1,
+                  "sql": "jsonb"
+                },
+                "name": "claims",
+                "type": "custom",
+                "not_null": true
+              },
+              {
+                "name": "created",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "accounts_identities_provider_subject_key",
+                "unique": true,
+                "columns": [
+                  "provider",
+                  "subject"
+                ]
+              },
+              {
+                "name": "accounts_identities_user",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_identities_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_impersonations",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "actor_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "actor_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "target_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "target_username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "reason",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "started",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "ended",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_impersonations_actor",
+                "columns": [
+                  "actor_id"
+                ]
+              },
+              {
+                "name": "accounts_impersonations_open_idx",
+                "columns": [
+                  "id"
+                ],
+                "where": "ended IS NULL"
+              },
+              {
+                "name": "accounts_impersonations_target",
+                "columns": [
+                  "target_id"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_memberships",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_memberships_group_id_user_id_idx",
+                "columns": [
+                  "group_id",
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_memberships_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_memberships_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_permission_catalog",
+            "columns": [
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "source",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "model",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "action",
+                "type": "text",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_permission_catalog_source_idx",
+                "columns": [
+                  "source"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_permissions",
+            "columns": [
+              {
+                "name": "group_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_permissions_permission_idx",
+                "columns": [
+                  "permission"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_permissions_group_id_fkey",
+                "Column": "group_id",
+                "Table": "accounts_groups",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_recovery",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_recovery_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_recovery_user_id_idx",
+                "columns": [
+                  "user_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_recovery_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_sessions",
+            "columns": [
+              {
+                "name": "last_seen",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "impersonation_id",
+                "type": "int64"
+              },
+              {
+                "name": "backend",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": "password"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_sessions_expires_idx",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_sessions_impersonation_id_idx",
+                "columns": [
+                  "impersonation_id"
+                ],
+                "where": "impersonation_id IS NOT NULL"
+              },
+              {
+                "name": "accounts_sessions_last_seen_idx",
+                "columns": [
+                  "last_seen"
+                ]
+              },
+              {
+                "name": "accounts_sessions_user_id_last_seen_idx",
+                "columns": [
+                  "user_id",
+                  "last_seen"
+                ],
+                "sorts": [
+                  "",
+                  "DESC"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_sessions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              },
+              {
+                "Name": "accounts_sessions_impersonation_id_fkey",
+                "Column": "impersonation_id",
+                "Table": "accounts_impersonations",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_user_permissions",
+            "columns": [
+              {
+                "name": "user_id",
+                "type": "int64",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "permission",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              }
+            ],
+            "indexes": [],
+            "foreign_keys": [
+              {
+                "Name": "accounts_user_permissions_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "accounts_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "active",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "staff",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "superuser",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "false"
+                }
+              },
+              {
+                "name": "email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "first_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "last_name",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "date_joined",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              },
+              {
+                "name": "last_login",
+                "type": "time"
+              },
+              {
+                "name": "email_verified",
+                "type": "bool",
+                "not_null": true,
+                "default": {
+                  "kind": "bool",
+                  "value": "true"
+                }
+              },
+              {
+                "name": "registration_expires",
+                "type": "time"
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_users_email_normalized",
+                "unique": true,
+                "columns": [
+                  "email"
+                ],
+                "expressions": [
+                  "lower(btrim(email))"
+                ],
+                "where": "btrim(email) \u003c\u003e ''"
+              },
+              {
+                "name": "accounts_users_registration_expires_idx",
+                "columns": [
+                  "registration_expires"
+                ],
+                "where": "registration_expires IS NOT NULL AND NOT active AND NOT email_verified"
+              },
+              {
+                "constraint": true,
+                "name": "accounts_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              },
+              {
+                "name": "accounts_users_username_normalized",
+                "columns": [
+                  "username"
+                ],
+                "expressions": [
+                  "lower(btrim(username))"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "accounts_verifications",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "user_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "purpose",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "pending_email",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              },
+              {
+                "name": "expires",
+                "type": "time",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true,
+                "default": {
+                  "kind": "string",
+                  "value": ""
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "accounts_verifications_expires",
+                "columns": [
+                  "expires"
+                ]
+              },
+              {
+                "name": "accounts_verifications_pending_email",
+                "unique": true,
+                "columns": [
+                  "pending_email"
+                ],
+                "expressions": [
+                  "lower(pending_email)"
+                ],
+                "where": "pending_email\u003c\u003e''"
+              },
+              {
+                "name": "accounts_verifications_user_id_purpose_idx",
+                "columns": [
+                  "user_id",
+                  "purpose"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "accounts_verifications_user_id_fkey",
+                "Column": "user_id",
+                "Table": "accounts_users",
+                "Reference": "id",
+                "OnDelete": "CASCADE",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          }
+        ]
+      },
+      "reason": "Reviewed additive indexes for accounts sessions, recovery, memberships, verifications, users, impersonations, and permission catalog",
+      "file": "010_accounts_indexes.sql",
+      "sql_sha256": "31f0a67e0e49f5d762fb174945ae2a727087f26c330e8d39e0ba46fa7dfda448"
+    }
+  ]
+}

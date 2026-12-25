@@ -1,0 +1,288 @@
+package codegenbench
+
+import (
+	"fmt"
+
+	"github.com/cicadalabsmv/cicadel/pkg/flash"
+	"github.com/cicadalabsmv/cicadel/pkg/forms"
+	"github.com/cicadalabsmv/cicadel/pkg/paginate"
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/form"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+	"github.com/cicadalabsmv/cicadel/pkg/views"
+)
+
+templ b1PreNav() {
+	<header class="border-b px-6 py-3 flex items-center justify-between">
+		<a href="/posts/" class="font-bold">Editorial</a>
+		<nav class="flex gap-4 text-sm">
+			<a href="/posts/">Posts</a>
+			<a href="/categories/">Categories</a>
+		</nav>
+	</header>
+}
+
+templ b1PreCatListPage(page paginate.Page[BlogCategory], canCreate bool, search string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Categories", Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PreCatListBody(page, canCreate, search)),
+	})
+}
+
+templ b1PreCatListBody(page paginate.Page[BlogCategory], canCreate bool, search string) {
+	<main class="max-w-4xl mx-auto p-6 space-y-4">
+		<div class="flex items-center justify-between">
+			<h1 class="text-2xl font-semibold">Categories</h1>
+			if canCreate {
+				<a href="/categories/new">New Category</a>
+			}
+		</div>
+		<form method="get" action="/categories/">
+			<input type="search" name="q" value={ search } placeholder="Search categories..."/>
+			<button type="submit">Filter</button>
+		</form>
+		<table>
+			<thead>
+				<tr><th>ID</th><th>Name</th><th>Slug</th><th>Actions</th></tr>
+			</thead>
+			<tbody>
+				for _, c := range page.Items {
+					<tr>
+						<td>{ fmt.Sprintf("%d", c.ID) }</td>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/categories/%d", c.ID)) }>{ c.Name }</a></td>
+						<td>{ c.Slug }</td>
+						<td>
+							<a href={ templ.SafeURL(fmt.Sprintf("/categories/%d", c.ID)) }>View</a>
+							if canCreate {
+								<a href={ templ.SafeURL(fmt.Sprintf("/categories/%d/edit", c.ID)) }>Edit</a>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@paginate.Nav.Call(paginate.Navigation(page), ui.NoSlots{})
+	</main>
+}
+
+templ b1PreCatDetailPage(c *BlogCategory, canEdit bool, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: c.Name + " — Categories", Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PreCatDetailBody(c, canEdit)),
+	})
+}
+
+templ b1PreCatDetailBody(c *BlogCategory, canEdit bool) {
+	<main class="max-w-3xl mx-auto p-6 space-y-4">
+		<a href="/categories/">Back to Categories</a>
+		<h1 class="text-2xl font-semibold">{ c.Name }</h1>
+		<dl>
+			<dt>ID</dt><dd>{ fmt.Sprintf("%d", c.ID) }</dd>
+			<dt>Name</dt><dd>{ c.Name }</dd>
+			<dt>Slug</dt><dd>{ c.Slug }</dd>
+		</dl>
+		if canEdit {
+			<div class="flex gap-3">
+				<a href={ templ.SafeURL(fmt.Sprintf("/categories/%d/edit", c.ID)) }>Edit</a>
+				<a href={ templ.SafeURL(fmt.Sprintf("/categories/%d/delete", c.ID)) }>Delete</a>
+			</div>
+		}
+	</main>
+}
+
+templ b1PreCatFormPage(title string, action string, cancelURL string, state views.FormState[BlogCategory], csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PreCatFormBody(title, action, cancelURL, state, csrf)),
+	})
+}
+
+templ b1PreCatFormBody(title string, action string, cancelURL string, state views.FormState[BlogCategory], csrf string) {
+	<main class="max-w-2xl mx-auto p-6 space-y-4">
+		<h1>{ title }</h1>
+		if state.Conflict {
+			<p role="alert">This category changed while you were editing. Review and resubmit.</p>
+		}
+		if state.Errors[""] != "" {
+			<p role="alert">{ state.Errors[""] }</p>
+		}
+		<form method="post" action={ templ.SafeURL(action) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if state.Version != "" {
+				<input type="hidden" name="_version" value={ state.Version }/>
+			}
+			@form.Field.Call(form.FieldProps{ID: "id_name", Name: "name", Label: "Name", Value: state.Values.Get("name"), Error: state.Errors["name"], Required: true, MaxLength: 120}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_slug", Name: "slug", Label: "Slug", Value: state.Values.Get("slug"), Error: state.Errors["slug"], Required: true, MaxLength: 120}, ui.NoSlots{})
+			<button type="submit">Save Category</button>
+			<a href={ templ.SafeURL(cancelURL) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b1PreCatDeletePage(c *BlogCategory, version string, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Delete " + c.Name, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PreCatDeleteBody(c, version, csrf)),
+	})
+}
+
+templ b1PreCatDeleteBody(c *BlogCategory, version string, csrf string) {
+	<main class="max-w-xl mx-auto p-6 space-y-4">
+		<h1>Delete { c.Name }?</h1>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/categories/%d/delete", c.ID)) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if version != "" {
+				<input type="hidden" name="_version" value={ version }/>
+			}
+			<button type="submit">Confirm Delete</button>
+			<a href={ templ.SafeURL(fmt.Sprintf("/categories/%d", c.ID)) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b1PrePostListPage(page paginate.Page[BlogPost], catLabels map[int64]string, catChoices []forms.Choice, search string, catFilter string, pubFilter string, order string, canCreate bool, uid int64, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Posts", Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PrePostListBody(page, catLabels, catChoices, search, catFilter, pubFilter, order, canCreate, uid)),
+	})
+}
+
+templ b1PrePostListBody(page paginate.Page[BlogPost], catLabels map[int64]string, catChoices []forms.Choice, search string, catFilter string, pubFilter string, order string, canCreate bool, uid int64) {
+	<main class="max-w-4xl mx-auto p-6 space-y-4">
+		<div class="flex items-center justify-between">
+			<h1 class="text-2xl font-semibold">Posts</h1>
+			if canCreate {
+				<a href="/posts/new">New Post</a>
+			}
+		</div>
+		<form method="get" action="/posts/" class="flex gap-2">
+			<input type="search" name="q" value={ search } placeholder="Search posts..."/>
+			<select name="category_id">
+				<option value="">All categories</option>
+				for _, ch := range catChoices {
+					<option value={ ch.Value } selected?={ ch.Value == catFilter }>{ ch.Label }</option>
+				}
+			</select>
+			<select name="published">
+				<option value="">All statuses</option>
+				<option value="true" selected?={ pubFilter == "true" }>Published</option>
+				<option value="false" selected?={ pubFilter == "false" }>Draft</option>
+			</select>
+			<input type="hidden" name="o" value={ order }/>
+			<button type="submit">Apply</button>
+		</form>
+		<table>
+			<thead>
+				<tr>
+					<th>ID</th>
+					<th><a href="/posts/?o=title">Title</a></th>
+					<th>Category</th>
+					<th>Published</th>
+					<th>Actions</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, p := range page.Items {
+					<tr>
+						<td>{ fmt.Sprintf("%d", p.ID) }</td>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/posts/%d", p.ID)) }>{ p.Title }</a></td>
+						<td>
+							if p.CategoryID != nil {
+								{ catLabels[*p.CategoryID] }
+							}
+						</td>
+						<td>{ fmt.Sprintf("%t", p.Published) }</td>
+						<td>
+							<a href={ templ.SafeURL(fmt.Sprintf("/posts/%d", p.ID)) }>View</a>
+							if uid > 0 && p.AuthorID == uid {
+								<a href={ templ.SafeURL(fmt.Sprintf("/posts/%d/edit", p.ID)) }>Edit</a>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@paginate.Nav.Call(paginate.Navigation(page), ui.NoSlots{})
+	</main>
+}
+
+templ b1PrePostDetailPage(p *BlogPost, categoryLabel string, canEdit bool, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: p.Title + " — Posts", Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PrePostDetailBody(p, categoryLabel, canEdit)),
+	})
+}
+
+templ b1PrePostDetailBody(p *BlogPost, categoryLabel string, canEdit bool) {
+	<main class="max-w-3xl mx-auto p-6 space-y-4">
+		<a href="/posts/">Back to Posts</a>
+		<h1 class="text-2xl font-semibold">{ p.Title }</h1>
+		<dl>
+			<dt>ID</dt><dd>{ fmt.Sprintf("%d", p.ID) }</dd>
+			<dt>Title</dt><dd>{ p.Title }</dd>
+			<dt>Slug</dt><dd>{ p.Slug }</dd>
+			<dt>Category</dt><dd>{ categoryLabel }</dd>
+			<dt>Body</dt><dd>{ p.Body }</dd>
+			<dt>Published</dt><dd>{ fmt.Sprintf("%t", p.Published) }</dd>
+		</dl>
+		if canEdit {
+			<div class="flex gap-3">
+				<a href={ templ.SafeURL(fmt.Sprintf("/posts/%d/edit", p.ID)) }>Edit</a>
+				<a href={ templ.SafeURL(fmt.Sprintf("/posts/%d/delete", p.ID)) }>Delete</a>
+			</div>
+		}
+	</main>
+}
+
+templ b1PrePostFormPage(title string, action string, cancelURL string, state views.FormState[BlogPost], catChoices []forms.Choice, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PrePostFormBody(title, action, cancelURL, state, catChoices, csrf)),
+	})
+}
+
+templ b1PrePostFormBody(title string, action string, cancelURL string, state views.FormState[BlogPost], catChoices []forms.Choice, csrf string) {
+	<main class="max-w-2xl mx-auto p-6 space-y-4">
+		<h1>{ title }</h1>
+		if state.Conflict {
+			<p role="alert">This post changed while you were editing. Review and resubmit.</p>
+		}
+		if state.Errors[""] != "" {
+			<p role="alert">{ state.Errors[""] }</p>
+		}
+		<form method="post" action={ templ.SafeURL(action) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if state.Version != "" {
+				<input type="hidden" name="_version" value={ state.Version }/>
+			}
+			@form.Field.Call(form.FieldProps{ID: "id_title", Name: "title", Label: "Title", Value: state.Values.Get("title"), Error: state.Errors["title"], Required: true, MaxLength: 200}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_slug", Name: "slug", Label: "Slug", Value: state.Values.Get("slug"), Error: state.Errors["slug"], Required: true, MaxLength: 200}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_category_id", Name: "category_id", Label: "Category", Type: "select", Value: state.Values.Get("category_id"), Error: state.Errors["category_id"], Choices: catChoices}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_body", Name: "body", Label: "Body", Value: state.Values.Get("body"), Error: state.Errors["body"], Required: true, Multiline: true, MaxLength: 20000}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_published", Name: "published", Label: "Published", Type: "checkbox", Checked: state.Values.Get("published") == "on" || state.Values.Get("published") == "true"}, ui.NoSlots{})
+			<button type="submit">Save Post</button>
+			<a href={ templ.SafeURL(cancelURL) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b1PrePostDeletePage(p *BlogPost, version string, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Delete " + p.Title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header: ui.Fragment(b1PreNav()),
+		Children: ui.Fragment(b1PrePostDeleteBody(p, version, csrf)),
+	})
+}
+
+templ b1PrePostDeleteBody(p *BlogPost, version string, csrf string) {
+	<main class="max-w-xl mx-auto p-6 space-y-4">
+		<h1>Delete { p.Title }?</h1>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/posts/%d/delete", p.ID)) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if version != "" {
+				<input type="hidden" name="_version" value={ version }/>
+			}
+			<button type="submit">Confirm Delete</button>
+			<a href={ templ.SafeURL(fmt.Sprintf("/posts/%d", p.ID)) }>Cancel</a>
+		</form>
+	</main>
+}

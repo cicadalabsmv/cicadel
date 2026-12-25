@@ -1,0 +1,25 @@
+.env
+*.test
+coverage.out
+/bin/
+/tmp/
+.DS_Store
+
+/test-results.json
+/test-events.jsonl
+/coverage.out
+
+# Hugo documentation build
+/website/content/
+/website/public/
+/website/assets/diagrams/
+/website/resources/
+/website/.hugo_build.lock
+/website/data/versions.json
+/website/node_modules/
+/website/.wrangler/
+/website/data/navigation_versions.json
+
+# Local agent worktrees and Cloudflare state (never commit)
+/.claude/
+/.cloudflare/

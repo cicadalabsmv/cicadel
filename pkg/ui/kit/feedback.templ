@@ -1,0 +1,55 @@
+package kit
+
+import (
+	"github.com/cicadalabsmv/cicadel/pkg/flash"
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+)
+
+templ alertBody(p AlertProps, s AlertSlots) {
+	<div role={ alertRole(p.Tone) } class={ alertBoxClass(p.Tone) }>
+		<div class="min-w-0 flex-1 space-y-1">
+			if p.Title != "" {
+				<p class="font-semibold">{ p.Title }</p>
+			}
+			if p.Message != "" {
+				<p>{ p.Message }</p>
+			}
+			if !s.Children.Empty() {
+				<div>@s.Children</div>
+			}
+		</div>
+		if !s.Actions.Empty() {
+			<div class="shrink-0 flex items-center gap-2">@s.Actions</div>
+		}
+	</div>
+}
+
+templ badgeBody(p BadgeProps, _ ui.NoSlots) {
+	<span class={ badgeClass(p.Tone) }>{ p.Label }</span>
+}
+
+templ flashBannerBody(p FlashBannerProps, _ ui.NoSlots) {
+	if len(p.Messages) > 0 {
+		<ul aria-label={ p.Label } class="space-y-2">
+			for _, m := range p.Messages {
+				if m.Level == flash.Error || m.Level == flash.Warning {
+					<li role="alert" data-level={ string(m.Level) } class={ alertBoxClass(flashTone(m.Level)) }>
+						<span>{ m.Text }</span>
+					</li>
+				} else {
+					<li role="status" data-level={ string(m.Level) } class={ alertBoxClass(flashTone(m.Level)) }>
+						<span>{ m.Text }</span>
+					</li>
+				}
+			}
+		</ul>
+	}
+}
+
+templ avatarBody(p AvatarProps, _ ui.NoSlots) {
+	if p.Src != "" {
+		<img src={ p.Src } alt={ p.Name } class={ avatarImgClass(p.Size) }/>
+	} else {
+		<span role="img" aria-label={ p.Name } class={ avatarInitialsClass(p.Size, p.Tone) }>{ initials(p.Name) }</span>
+	}
+}

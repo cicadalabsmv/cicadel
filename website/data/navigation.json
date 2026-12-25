@@ -1,0 +1,255 @@
+[
+  {
+    "slug": "intro",
+    "title": "First steps",
+    "description": "Build your first Cicadel application.",
+    "pages": [
+      {
+        "source": "docs/tutorial.md",
+        "title": "Your first application",
+        "slug": "tutorial"
+      },
+      {
+        "source": "docs/ai.md",
+        "title": "AI tools",
+        "slug": "ai"
+      }
+    ]
+  },
+  {
+    "slug": "topics",
+    "title": "Topic guides",
+    "description": "How each layer works: models, components, forms, accounts and more.",
+    "pages": [
+      {
+        "source": "docs/migrations.md",
+        "title": "The model layer",
+        "slug": "migrations"
+      },
+      {
+        "source": "docs/component-ui.md",
+        "title": "The component layer",
+        "slug": "component-ui"
+      },
+      {
+        "source": "docs/forms-completion.md",
+        "title": "Forms and validation",
+        "slug": "forms-completion"
+      },
+      {
+        "source": "docs/model-forms.md",
+        "title": "Model forms",
+        "slug": "model-forms"
+      },
+      {
+        "source": "docs/authentication.md",
+        "title": "Authentication",
+        "slug": "authentication"
+      },
+      {
+        "source": "docs/installable-apps.md",
+        "title": "Installable applications",
+        "slug": "installable-apps"
+      },
+      {
+        "source": "docs/email.md",
+        "title": "Email",
+        "slug": "email"
+      },
+      {
+        "source": "docs/logging.md",
+        "title": "Logging",
+        "slug": "logging"
+      },
+      {
+        "source": "docs/cache.md",
+        "title": "Caching",
+        "slug": "cache"
+      },
+      {
+        "source": "docs/testing.md",
+        "title": "Testing",
+        "slug": "testing"
+      },
+      {
+        "source": "docs/extensions.md",
+        "title": "Extensions",
+        "slug": "extensions"
+      }
+    ]
+  },
+  {
+    "slug": "howto",
+    "title": "How-to guides",
+    "description": "Short recipes for the things every app needs.",
+    "pages": [
+      {
+        "source": "docs/codegen-cookbook.md",
+        "title": "Code generation cookbook",
+        "slug": "codegen-cookbook"
+      },
+      {
+        "source": "docs/component-authoring.md",
+        "title": "Write components",
+        "slug": "component-authoring"
+      },
+      {
+        "source": "docs/tailwind.md",
+        "title": "Style with Tailwind",
+        "slug": "tailwind"
+      },
+      {
+        "source": "docs/static-files.md",
+        "title": "Serve static files",
+        "slug": "static-files"
+      },
+      {
+        "source": "docs/security-headers.md",
+        "title": "Secure headers and HTTPS",
+        "slug": "security-headers"
+      },
+      {
+        "source": "docs/transactions.md",
+        "title": "Transactions and post-commit hooks",
+        "slug": "transactions"
+      },
+      {
+        "source": "docs/signing.md",
+        "title": "Signed tokens",
+        "slug": "signing"
+      },
+      {
+        "source": "docs/package-settings.md",
+        "title": "Package settings",
+        "slug": "package-settings"
+      },
+      {
+        "source": "docs/events.md",
+        "title": "Events",
+        "slug": "events"
+      },
+      {
+        "source": "docs/pagination-and-messages.md",
+        "title": "Paginate lists and show messages",
+        "slug": "pagination-and-messages"
+      },
+      {
+        "source": "docs/htmx.md",
+        "title": "Add interactive behavior",
+        "slug": "htmx"
+      },
+      {
+        "source": "docs/error-pages.md",
+        "title": "Show error pages",
+        "slug": "error-pages"
+      },
+      {
+        "source": "docs/request-limits.md",
+        "title": "Limit request bodies",
+        "slug": "request-limits"
+      },
+      {
+        "source": "docs/operations.md",
+        "title": "Deploy and operate",
+        "slug": "operations"
+      },
+      {
+        "source": "docs/performance.md",
+        "title": "Measure performance",
+        "slug": "performance"
+      },
+      {
+        "source": "docs/benchmarks.md",
+        "title": "Benchmarks",
+        "slug": "benchmarks"
+      }
+    ]
+  },
+  {
+    "slug": "ref",
+    "title": "API reference",
+    "description": "Exact APIs, commands and contracts. Look things up here.",
+    "pages": [
+      {
+        "source": "docs/api.md",
+        "title": "Package API index",
+        "slug": "api"
+      },
+      {
+        "source": "contrib/migrations/README.md",
+        "title": "Migration reference",
+        "slug": "migrations"
+      },
+      {
+        "source": "contrib/formsets/README.md",
+        "title": "Formsets",
+        "slug": "formsets"
+      },
+      {
+        "source": "contrib/accounts/README.md",
+        "title": "Accounts",
+        "slug": "accounts"
+      },
+      {
+        "source": "contrib/querygen/README.md",
+        "title": "Query generation",
+        "slug": "querygen"
+      }
+    ]
+  },
+  {
+    "slug": "releases",
+    "title": "Releases and stability",
+    "description": "What shipped, what is stable and how to upgrade.",
+    "pages": [
+      {
+        "source": "docs/releases.md",
+        "title": "Releases and stability",
+        "slug": "releases"
+      },
+      {
+        "source": "CHANGELOG.md",
+        "title": "Changelog",
+        "slug": "CHANGELOG"
+      }
+    ]
+  },
+  {
+    "slug": "internals",
+    "title": "Framework design and contributing",
+    "description": "How Cicadel is designed and built. For contributors, not for building apps.",
+    "pages": [
+      {
+        "source": "docs/philosophy.md",
+        "title": "Framework philosophy",
+        "slug": "philosophy"
+      },
+      {
+        "source": "docs/architecture.md",
+        "title": "Architecture decisions",
+        "slug": "architecture"
+      },
+      {
+        "source": "docs/contributing.md",
+        "title": "Contributing",
+        "slug": "contributing"
+      },
+      {
+        "source": "docs/writing-docs.md",
+        "title": "Writing the docs",
+        "slug": "writing-docs"
+      },
+      {
+        "source": "docs/foundation.md",
+        "title": "Application foundation",
+        "slug": "foundation"
+      },
+      {
+        "source": "docs/security-review.md",
+        "title": "Security review",
+        "slug": "security-review"
+      }
+    ],
+    "audience": "framework"
+  }
+]

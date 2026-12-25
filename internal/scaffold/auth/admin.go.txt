@@ -1,0 +1,38 @@
+package project
+
+import (
+ "github.com/cicadalabsmv/cicadel"
+ "github.com/cicadalabsmv/cicadel/pkg/admin"
+ "github.com/cicadalabsmv/cicadel/contrib/accounts"
+ "github.com/cicadalabsmv/cicadel/pkg/security"
+ "gorm.io/gorm"
+)
+
+// AdminSite builds the administration site at /admin/, with accounts Users and
+// Groups registered by default. Staff are accounts users with the staff flag
+// (manage.go createsuperuser makes one); each model needs the admin.Permission
+// strings granted to the member's groups, and superusers hold every permission.
+// Every change is kept in the admin log.
+ // NewAdminSite builds and populates the administration site at /admin/.
+func NewAdminSite(db *gorm.DB,service *accounts.Service,sessions *security.Sessions,browser *accounts.Browser)(*admin.Site,error){
+ site,err:=admin.NewSite(admin.SiteConfig{DB:db,Staff:accounts.AdminStaff(service),CSRFToken:sessions.CSRFToken,Middleware:[]cicadel.Middleware{browser.Middleware,browser.LoginRequired("/accounts/login")}})
+ if err!=nil{return nil,err}
+ if err:=accounts.RegisterAdmin(site,service);err!=nil{return nil,err}
+ if err:=RegisterAdmin(site,db,service);err!=nil{return nil,err}
+ return site,nil
+}
+
+func AdminSite(db *gorm.DB,service *accounts.Service,sessions *security.Sessions,browser *accounts.Browser)(cicadel.App,error){
+ site,err:=NewAdminSite(db,service,sessions,browser)
+ if err!=nil{return cicadel.App{},err}
+ return site.App(),nil
+}
+
+// RegisterAdmin registers app models with the admin site, for example:
+//
+//	admin.Register(site, admin.Config[blog.Post]{Slug: "posts", PermissionModel: "blog_post", Title: "Posts",
+//		Fields: []admin.Field{{Name: "Title", Required: true, MaxLength: 200}},
+//		Authorize: accounts.AdminObjectAuthorize[blog.Post](service, "blog_post", postPolicy),
+//		Scope:  func(r *http.Request, db *gorm.DB) *gorm.DB { return db },
+//		Search: []string{"Title"}})
+func RegisterAdmin(site *admin.Site,db *gorm.DB,service *accounts.Service)error{return nil}

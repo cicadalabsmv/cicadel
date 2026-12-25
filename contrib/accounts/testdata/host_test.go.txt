@@ -1,0 +1,15 @@
+package project
+import("context";"net/http/httptest";"strings";"testing";"github.com/cicadalabsmv/cicadel/contrib/accounts";"github.com/cicadalabsmv/cicadel/pkg/apptest/postgres")
+func TestAccounts(t *testing.T){
+ fixture:=postgres.New(t);t.Setenv("DATABASE_URL",fixture.URL)
+ ctx:=context.Background();m,close,err:=Build(ctx);if err!=nil{t.Fatal(err)};defer close()
+ if err=m.Run(ctx,[]string{"migrate"});err!=nil{t.Fatal(err)}
+ if err=m.Run(ctx,[]string{"migrate","verify"});err!=nil{t.Fatal(err)}
+ s,err:=accounts.New(accounts.Options{DB:m.DB,Cost:10});if err!=nil{t.Fatal(err)}
+ defer m.DB.Exec("DELETE FROM accounts_users WHERE username=?","host-user")
+ if _,err=s.Create(ctx,"host-user","host-password");err!=nil{t.Fatal(err)}
+ if _,err=s.Authenticate(ctx,"host-user","host-password");err!=nil{t.Fatal(err)}
+ if err=m.App.Start(ctx);err!=nil{t.Fatal(err)};defer m.App.Close(ctx)
+ w:=httptest.NewRecorder();m.App.ServeHTTP(w,httptest.NewRequest("GET","/accounts/login",nil))
+ if w.Code!=200||!strings.Contains(w.Body.String(),"password"){t.Fatal(w.Code,w.Body.String())}
+}

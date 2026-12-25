@@ -1,0 +1,60 @@
+package fixture
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+import "github.com/a-h/templ"
+import "github.com/cicadalabsmv/cicadel/pkg/urls"
+
+templ Card(title string, children, footer ui.Content, attributes templ.Attributes) {
+ <section { attributes... }><h2>{ title }</h2>@children<footer>@footer</footer></section>
+}
+
+templ Link(href,text string) {
+ <a href={ href } title={ text }>{ text }</a>
+}
+
+templ Recurse() {
+ @Recurse()
+}
+
+templ Text(value string) {
+ <h1>{ value }</h1>
+}
+
+templ Broken(value func()(string,error)) {
+ <p>{ value() }</p>
+}
+
+templ Drawing(d, label string, steps []string, filled bool) {
+ <svg viewBox="0 0 24 24" class="icon" aria-label={ label } xmlns="http://www.w3.org/2000/svg">
+  <title>{ label }</title>
+  <defs><linearGradient id="g"><stop offset="0" stop-color="#fff"></stop></linearGradient></defs>
+  <path d={ d } fill="url(#g)" stroke-width="2"></path>
+  if filled {
+   <circle cx="12" cy="12" r="4"></circle>
+  }
+  for _, s := range steps {
+   <text x="0" y="10">{ s }</text>
+  }
+  <use href="#g"></use>
+ </svg>
+}
+
+templ Bar(percent float64, color string) {
+ <div class="bar" style={ ui.Style(ui.Prop("width", ui.Percent(percent)), ui.Prop("--bar-color", ui.Color(color))) }></div>
+}
+
+templ Nav(slug string) {
+ <a href={ urls.Reverse(ctx, "blog:post", "slug", slug) } data-current={ urls.Current(ctx) }>Post</a>
+}
+
+templ List(rows [][10]string) {
+ <table><tbody>
+  for _, row := range rows {
+   <tr>
+    <td><input type="checkbox" value={ row[0] } aria-label={ "Select " + row[0] }/></td>
+    for _, value := range row {
+     <td>{ value }</td>
+    }
+   </tr>
+  }
+ </tbody></table>
+}

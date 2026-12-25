@@ -1,0 +1,22 @@
+<section class="band" id="architecture" aria-labelledby="stack-title">
+  <h2 id="stack-title">Built into Cicadel</h2>
+  <div class="features">
+    <article>
+      <h3><a href="/en/{{ . }}/topics/extensions/#jobs">Transactional background tasks &amp; queues ↗</a></h3>
+      <p>River stores jobs in PostgreSQL alongside your data. Save an order and queue its receipt in one transaction. Workers see the job only after commit. No separate broker required.</p>
+    </article>
+    <article>
+      <h3><a href="/en/{{ . }}/topics/component-ui/">Reactive UI built in ↗</a></h3>
+      <p>Compose typed <code>.templ</code> or server TSX components with Tailwind v4 and <code>ui/kit</code>. Swap fragments with <a href="/en/{{ . }}/howto/htmx/">htmx</a>, stream Server-Sent Events (SSE) or opt into React islands with <code>"use client"</code>.</p>
+    </article>
+    <article>
+      <h3><a href="/en/{{ . }}/topics/migrations/">Django’s structure &amp; recorded migrations ↗</a></h3>
+      <p>Split a project into reusable apps with their own models, views and routes. Define GORM models in Go, then review and commit the SQL for each schema change.</p>
+    </article>
+    <article>
+      <h3><a href="/en/{{ . }}/ref/api/">Accounts, <code>/admin/</code> &amp; JSON APIs ↗</a></h3>
+      <p>Use built-in <a href="/en/{{ . }}/topics/authentication/">authentication</a>, sessions and CSRF protection. Give staff an admin site, generate OpenAPI schemas and test access rules with <a href="/en/{{ . }}/topics/testing/"><code>apptest</code></a>.</p>
+    </article>
+  </div>
+  <p>Cicadel supports PostgreSQL and pure-Go SQLite. River queues require PostgreSQL. For GIS applications, Django offers GeoDjango.</p>
+</section>

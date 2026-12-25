@@ -1,0 +1,132 @@
+package kit
+
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+
+templ breadcrumbsBody(p BreadcrumbsProps, _ ui.NoSlots) {
+	if len(p.Items) > 0 {
+		<nav aria-label={ p.Label }>
+			<ol class="flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
+				for i, item := range p.Items {
+					<li class="inline-flex items-center gap-1.5">
+						if i > 0 {
+							<span aria-hidden="true" class="text-ink-muted/60">/</span>
+						}
+						if i == len(p.Items)-1 || item.Href == "" {
+							if i == len(p.Items)-1 {
+								<span aria-current="page" class="font-medium text-ink">{ item.Label }</span>
+							} else {
+								<span>{ item.Label }</span>
+							}
+						} else {
+							<a href={ item.Href } class="hover:text-ink transition-colors">{ item.Label }</a>
+						}
+					</li>
+				}
+			</ol>
+		</nav>
+	}
+}
+
+templ pageHeaderBody(p PageHeaderProps, s PageHeaderSlots) {
+	<div class="space-y-3 border-b border-border pb-5">
+		if len(p.Breadcrumbs) > 0 {
+			@Breadcrumbs.Call(BreadcrumbsProps{Items: p.Breadcrumbs}, ui.NoSlots{})
+		}
+		<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+			<div class="min-w-0 space-y-1">
+				<h1 class="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{ p.Title }</h1>
+				if p.Subtitle != "" {
+					<p class="text-sm text-ink-muted">{ p.Subtitle }</p>
+				}
+			</div>
+			if !s.Actions.Empty() {
+				<div class="flex shrink-0 flex-wrap items-center gap-2">@s.Actions</div>
+			}
+		</div>
+	</div>
+}
+
+templ tabsBody(p TabsProps, _ ui.NoSlots) {
+	if len(p.Items) > 0 {
+		<nav aria-label={ p.Label } class="border-b border-border">
+			<ul class="-mb-px flex flex-wrap gap-6">
+				for _, item := range p.Items {
+					<li>
+						if item.Active {
+							<a href={ item.Href } aria-current="page" class={ tabLinkClass(true) }>{ item.Label }</a>
+						} else {
+							<a href={ item.Href } class={ tabLinkClass(false) }>{ item.Label }</a>
+						}
+					</li>
+				}
+			</ul>
+		</nav>
+	}
+}
+
+templ sectionBody(p SectionProps, s SectionSlots) {
+	<section class="space-y-4">
+		if p.Title != "" || p.Description != "" || !s.Actions.Empty() {
+			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				<div class="min-w-0 space-y-1">
+					if p.Title != "" {
+						<h2 class="text-lg font-semibold tracking-tight text-ink">{ p.Title }</h2>
+					}
+					if p.Description != "" {
+						<p class="text-sm text-ink-muted">{ p.Description }</p>
+					}
+				</div>
+				if !s.Actions.Empty() {
+					<div class="flex shrink-0 flex-wrap items-center gap-2">@s.Actions</div>
+				}
+			</div>
+		}
+		<div>@s.Children</div>
+	</section>
+}
+
+templ cardBody(p CardProps, s CardSlots) {
+	<section class="overflow-hidden rounded-card border border-border bg-surface shadow-xs">
+		if p.Title != "" || p.Subtitle != "" || !s.Header.Empty() || !s.Actions.Empty() {
+			<div class={ cardHeaderClass(p.Compact) }>
+				<div class="min-w-0 space-y-0.5">
+					if !s.Header.Empty() {
+						@s.Header
+					} else {
+						if p.Title != "" {
+							<h3 class="text-base font-semibold text-ink">{ p.Title }</h3>
+						}
+						if p.Subtitle != "" {
+							<p class="text-sm text-ink-muted">{ p.Subtitle }</p>
+						}
+					}
+				</div>
+				if !s.Actions.Empty() {
+					<div class="flex shrink-0 flex-wrap items-center gap-2">@s.Actions</div>
+				}
+			</div>
+		}
+		<div class={ cardBodyClass(p.Compact) }>@s.Children</div>
+		if !s.Footer.Empty() {
+			<div class={ cardFooterClass(p.Compact) }>@s.Footer</div>
+		}
+	</section>
+}
+
+templ statGridBody(p StatGridProps, _ ui.NoSlots) {
+	if len(p.Items) > 0 {
+		<dl class={ statGridClass(p.Columns) }>
+			for _, item := range p.Items {
+				<div class="rounded-card border border-border bg-surface p-5 shadow-xs space-y-1">
+					<dt class="text-sm font-medium text-ink-muted">{ item.Label }</dt>
+					<dd class="flex items-baseline justify-between gap-2">
+						<span class="text-2xl font-semibold tracking-tight text-ink">{ item.Value }</span>
+						if item.Delta != "" {
+							<span class={ statDeltaClass(item.Tone) }>{ item.Delta }</span>
+						}
+					</dd>
+				</div>
+			}
+		</dl>
+	}
+}

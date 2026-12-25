@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" role="img" aria-labelledby="cc-title cc-desc">
+  <title id="cc-title">How a typed Cicadel component composes</title>
+  <desc id="cc-desc">Props, a Children slot and named slots go into a ui.Definition call. The definition runs Defaults, then Validate, then its body compiled from .templ into generated Go, and the renderer returns escaped HTML. Below, apps export definitions under their namespace into a registry. Only the local project app may override a body; the original contract, defaults and validation stay in place. ui.Resolve returns the definition that pages use.</desc>
+  <style>
+    .cc-box { fill: var(--diagram-box, #0d160b); stroke: var(--diagram-line, #2b3f24); stroke-width: 1.5; }
+    .cc-hot { fill: var(--diagram-hot, #112410); stroke: var(--accent, #7dff3a); stroke-width: 2; }
+    .cc-title { fill: var(--diagram-text, #ecf8e6); font: 600 15px var(--font-sans, ui-sans-serif, system-ui, sans-serif); }
+    .cc-sub { fill: var(--diagram-muted, #93a98b); font: 12px var(--font-mono, ui-monospace, monospace); }
+    .cc-flow { stroke: var(--accent, #7dff3a); stroke-width: 2; fill: none; }
+    .cc-back { stroke: var(--diagram-muted, #93a98b); stroke-width: 1.5; fill: none; stroke-dasharray: 5 5; }
+    .cc-head { fill: var(--accent, #7dff3a); }
+    .cc-head-back { fill: var(--diagram-muted, #93a98b); }
+    .cc-label { fill: var(--diagram-muted, #93a98b); font: 12px var(--font-sans, ui-sans-serif, system-ui, sans-serif); }
+    .cc-rule { stroke: var(--diagram-line, #2b3f24); stroke-width: 1; stroke-dasharray: 3 5; }
+  </style>
+  <defs>
+    <marker id="cc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="cc-head" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="cc-arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="cc-head-back" d="M0 0 10 5 0 10z"/></marker>
+  </defs>
+
+  <text class="cc-label" x="8" y="20">Rendering a call</text>
+
+  <rect class="cc-box" x="8" y="32" width="150" height="40" rx="10"/>
+  <text class="cc-title" x="83" y="57" text-anchor="middle">Props</text>
+  <rect class="cc-box" x="8" y="82" width="150" height="40" rx="10"/>
+  <text class="cc-title" x="83" y="107" text-anchor="middle">Children slot</text>
+  <rect class="cc-box" x="8" y="132" width="150" height="40" rx="10"/>
+  <text class="cc-title" x="83" y="157" text-anchor="middle">Named slots</text>
+
+  <rect class="cc-hot" x="200" y="52" width="180" height="100" rx="12"/>
+  <text class="cc-title" x="290" y="82" text-anchor="middle">ui.Definition</text>
+  <text class="cc-sub" x="290" y="104" text-anchor="middle">.Call(props, slots)</text>
+  <text class="cc-sub" x="290" y="126" text-anchor="middle">Defaults → Validate</text>
+
+  <rect class="cc-box" x="422" y="62" width="150" height="80" rx="12"/>
+  <text class="cc-title" x="497" y="92" text-anchor="middle">Body</text>
+  <text class="cc-sub" x="497" y="114" text-anchor="middle">.templ → _templ.go</text>
+
+  <rect class="cc-box" x="614" y="62" width="138" height="80" rx="12"/>
+  <text class="cc-title" x="683" y="92" text-anchor="middle">HTML</text>
+  <text class="cc-sub" x="683" y="114" text-anchor="middle">escaped text</text>
+
+  <path class="cc-flow" d="M158 52H180V82H196" marker-end="url(#cc-arrow)"/>
+  <path class="cc-flow" d="M158 102H196" marker-end="url(#cc-arrow)"/>
+  <path class="cc-flow" d="M158 152H180V122H196" marker-end="url(#cc-arrow)"/>
+  <path class="cc-flow" d="M380 102H418" marker-end="url(#cc-arrow)"/>
+  <path class="cc-flow" d="M572 102H610" marker-end="url(#cc-arrow)"/>
+  <text class="cc-label" x="591" y="164" text-anchor="middle">ui.Renderer</text>
+
+  <path class="cc-rule" d="M8 196H752"/>
+  <text class="cc-label" x="8" y="222">Libraries and overrides</text>
+
+  <rect class="cc-box" x="8" y="236" width="190" height="68" rx="12"/>
+  <text class="cc-title" x="103" y="266" text-anchor="middle">Library app</text>
+  <text class="cc-sub" x="103" y="286" text-anchor="middle">Card.Export(1)</text>
+
+  <rect class="cc-hot" x="270" y="236" width="200" height="68" rx="12"/>
+  <text class="cc-title" x="370" y="266" text-anchor="middle">Registry</text>
+  <text class="cc-sub" x="370" y="286" text-anchor="middle">"cards:card"</text>
+
+  <rect class="cc-box" x="542" y="236" width="210" height="68" rx="12"/>
+  <text class="cc-title" x="647" y="266" text-anchor="middle">Page factory</text>
+  <text class="cc-sub" x="647" y="286" text-anchor="middle">ui.Resolve(reg, Card)</text>
+
+  <rect class="cc-box" x="270" y="322" width="200" height="50" rx="12"/>
+  <text class="cc-sub" x="370" y="342" text-anchor="middle">project app only</text>
+  <text class="cc-sub" x="370" y="360" text-anchor="middle">Card.Override(1)</text>
+
+  <path class="cc-flow" d="M198 270H266" marker-end="url(#cc-arrow)"/>
+  <text class="cc-label" x="232" y="260" text-anchor="middle">export</text>
+  <path class="cc-flow" d="M470 270H538" marker-end="url(#cc-arrow)"/>
+  <path class="cc-back" d="M370 322V308" marker-end="url(#cc-arrow-back)"/>
+  <text class="cc-label" x="484" y="334">replaces the body only;</text>
+  <text class="cc-label" x="484" y="350">contract, version,</text>
+  <text class="cc-label" x="484" y="366">defaults, validation stay</text>
+</svg>

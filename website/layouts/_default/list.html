@@ -1,0 +1,21 @@
+{{ define "main" }}
+{{ $version := .Params.version | default "dev" }}
+{{ if .Params.overview }}
+<div class="home">
+  {{ range slice "hero" "showcase" "batteries" "benchmarks" "docs" }}
+    {{ partial (printf "home/%s.html" .) $version }}
+  {{ end }}
+</div>
+{{ else }}
+<div class="page-grid page-grid-wide">
+  <article class="prose doc">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/en/{{ $version }}/">Docs</a></nav>
+    <h1>{{ .Title }}</h1>
+    {{ .Content }}
+    <div class="card-grid">
+      {{ range .Pages }}<a class="card" href="{{ .RelPermalink }}"><span>{{ .Title }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>{{ end }}
+    </div>
+  </article>
+</div>
+{{ end }}
+{{ end }}

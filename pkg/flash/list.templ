@@ -1,0 +1,17 @@
+package flash
+
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+
+templ list(p ListProps, _ ui.NoSlots) {
+ if len(p.Messages) > 0 {
+  <ul aria-label={ p.Label }>
+   for _, m := range p.Messages {
+    if m.Level == Error || m.Level == Warning {
+     <li role="alert" data-level={ string(m.Level) }>{ m.Text }</li>
+    } else {
+     <li role="status" data-level={ string(m.Level) }>{ m.Text }</li>
+    }
+   }
+  </ul>
+ }
+}

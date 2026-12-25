@@ -1,0 +1,4 @@
+/target/
+chirps-rocket
+.env
+*.log

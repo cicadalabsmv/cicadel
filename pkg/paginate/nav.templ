@@ -1,0 +1,26 @@
+package paginate
+
+import "strconv"
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+
+templ nav(p NavProps, _ ui.NoSlots) {
+ <nav aria-label={ p.Label }>
+  <ul>
+   if p.Previous != "" {
+    <li><a href={ templ.SafeURL(p.Previous) } rel="prev">Previous</a></li>
+   }
+   for _, link := range p.Links {
+    if link.Gap {
+     <li aria-hidden="true">…</li>
+    } else if link.Current {
+     <li><a href={ templ.SafeURL(link.URL) } aria-current="page">{ strconv.Itoa(link.Number) }</a></li>
+    } else {
+     <li><a href={ templ.SafeURL(link.URL) }>{ strconv.Itoa(link.Number) }</a></li>
+    }
+   }
+   if p.Next != "" {
+    <li><a href={ templ.SafeURL(p.Next) } rel="next">Next</a></li>
+   }
+  </ul>
+ </nav>
+}

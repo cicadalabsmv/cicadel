@@ -1,0 +1,9 @@
+{
+  "ref": "cicadel_docs_machine_readable",
+  "description": "Allow non-browser readers of public Cicadel documentation",
+  "expression": "(http.host eq \"cicadel.dev\" and http.request.method in {\"GET\" \"HEAD\"})",
+  "action": "skip",
+  "action_parameters": {"products": ["bic"]},
+  "logging": {"enabled": true},
+  "enabled": true
+}

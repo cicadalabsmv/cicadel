@@ -1,0 +1,54 @@
+package accounts
+
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+import field "github.com/cicadalabsmv/cicadel/pkg/ui/form"
+
+templ adminPasswordEditor(p adminPasswordProps) {
+ <fieldset>
+  <legend>Password</legend>
+  @field.Field.Call(p.Password,ui.NoSlots{})
+  @field.Field.Call(p.Confirm,ui.NoSlots{})
+ </fieldset>
+}
+
+templ adminUserGroupsEditor(p adminGroupsProps) {
+ <fieldset>
+  <legend>Groups</legend>
+  <input type="hidden" name="groups_present" value="1"/>
+  if p.Error != "" {
+   <p role="alert">{ p.Error }</p>
+  }
+  if len(p.Options) == 0 {
+   <p>No groups have been created.</p>
+  } else {
+   for _, option := range p.Options {
+    <div>
+     <input type="checkbox" id={ "admin-group-"+option.ID } name="groups" value={ option.ID } checked?={ option.Checked }/>
+     <label for={ "admin-group-"+option.ID }>{ option.Name }</label>
+    </div>
+   }
+  }
+ </fieldset>
+}
+
+templ adminGroupPermissionsEditor(p adminPermissionsProps) {
+ <fieldset>
+  <legend>Permissions</legend>
+  <input type="hidden" name="permissions_present" value="1"/>
+  if p.Error != "" {
+   <p role="alert">{ p.Error }</p>
+  }
+  for _, model := range p.Models {
+   <fieldset>
+    <legend>{ model.Slug }</legend>
+    for _, perm := range model.Permissions {
+     <div>
+      <input type="checkbox" id={ "admin-perm-"+perm.Value } name="permissions" value={ perm.Value } checked?={ perm.Checked }/>
+      <label for={ "admin-perm-"+perm.Value }>{ perm.Label }</label>
+     </div>
+    }
+   </fieldset>
+  }
+  @field.Field.Call(p.Custom,ui.NoSlots{})
+ </fieldset>
+}

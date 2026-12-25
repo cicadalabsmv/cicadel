@@ -1,0 +1,165 @@
+package project
+
+import (
+ "context"
+ "fmt"
+ "io"
+ "log/slog"
+ "net/http"
+ "os"
+ "time"
+
+ "github.com/alexedwards/scs/postgresstore"
+ "github.com/alexedwards/scs/v2"
+ "github.com/alexedwards/scs/v2/memstore"
+ "github.com/cicadalabsmv/cicadel"
+ "github.com/cicadalabsmv/cicadel/pkg/admin"
+ "github.com/cicadalabsmv/cicadel/pkg/api"
+ "github.com/cicadalabsmv/cicadel/contrib/accounts"
+ "github.com/cicadalabsmv/cicadel/pkg/database"
+ "github.com/cicadalabsmv/cicadel/pkg/flash"
+ "github.com/cicadalabsmv/cicadel/pkg/htmx"
+ "github.com/cicadalabsmv/cicadel/pkg/management"
+ "github.com/cicadalabsmv/cicadel/pkg/observability"
+ "github.com/cicadalabsmv/cicadel/pkg/security"
+ "github.com/cicadalabsmv/cicadel/pkg/signing"
+ cicadelsettings "github.com/cicadalabsmv/cicadel/pkg/settings"
+ "github.com/cicadalabsmv/cicadel/pkg/urls"
+ "MODULE/project/settings"
+ "gorm.io/gorm"
+)
+
+// Build composes the project for the management command in args: settings,
+// logging, database pools, accounts, admin and the installed apps. manage.go
+// calls it and then Manager.Run; call the returned function to release the
+// database pools.
+//
+// Build does not start the application. Until manager.App.Start(ctx) has
+// run, manager.App answers every request with "503 Application is not
+// running". Manager.Run starts it for runserver, worker and app commands. A
+// test that sends requests through manager.App must start it too:
+// apptest.FromManager(t, manager) calls Start and registers Close.
+//
+// Build never applies migrations. Offline commands (see
+// management.IsOfflineCommand, including "check --skip-db") build without
+// opening PostgreSQL.
+func Build(ctx context.Context, args ...string) (management.Manager,func(),error) {
+ var s cicadelsettings.Settings
+ var err error
+ if management.IsOfflineSettingsCommand(args) {
+  s,err=settings.LoadOffline()
+ } else {
+  s,err=settings.Load()
+ }
+ if err!=nil {return management.Manager{},nil,err}
+ logs,err:=ConfigureLogging();if err!=nil{return management.Manager{},nil,err};slog.SetDefault(logs)
+ // withoutDatabase builds the project for commands that run without
+ // PostgreSQL. databaseErr is nil for offline commands; for check it records
+ // why the database could not be opened, so check still reports every other
+ // finding beside the database:connection error.
+ withoutDatabase:=func(databaseErr error)(management.Manager,func(),error){
+  apiRegistry:=APIRegistry()
+  _ = apiRegistry.SetAuthenticators(api.Authenticator{Scheme:"Bearer",Authenticate:func(*http.Request)(*api.Identity,error){return nil,nil}})
+  deps:=Deps{Settings:s,API:apiRegistry,Shell:DefaultShell(s),Logger:logs}
+  installed,err:=installedAppsForDeps(deps);if err!=nil{return management.Manager{},nil,err}
+  descriptor:=accounts.Descriptor();descriptor.DatabaseAlias=s.AccountsDatabaseAlias;descriptor.Settings=cicadelsettings.NewPackage(AccountOptions())
+  var routes []urls.Route
+  if r,rerr:=RootURLsWithDeps(deps);rerr==nil{routes=appendUnmountedAPIRoutes(r,installed,apiRegistry)}
+  app,err:=cicadel.New(s,append([]cicadel.App{{Name:"project",Subscriptions:Subscriptions(),Routes:routes,Static:StaticFiles()},{Name:"htmx",Static:htmx.Static()},descriptor,admin.Descriptor()},installed...));if err!=nil{return management.Manager{},nil,err}
+  return management.Manager{App:app,Stdin:os.Stdin,Output:os.Stdout,Stderr:os.Stderr,Commands:AccountCommandsWithAPI(nil,app,apiRegistry),CommandHelp:AccountCommandHelp(),MigrationOptions:MigrationOptions(),DatabaseErr:databaseErr},func(){},nil
+ }
+ if management.IsOfflineCommand(args) {return withoutDatabase(nil)}
+ if s.DatabaseURL=="" {
+  err:=fmt.Errorf("DATABASE_URL is required by the standard project")
+  if management.IsCheckCommand(args) || management.IsIntrospectionCommand(args) {return withoutDatabase(err)}
+  return management.Manager{},nil,err
+ }
+ aliases,err:=database.OpenAliases(ctx,s)
+ if err!=nil {
+  if management.IsCheckCommand(args) || management.IsIntrospectionCommand(args) {return withoutDatabase(err)}
+  return management.Manager{},nil,err
+ }
+ db,err:=aliases.For("default");if err!=nil{_ = aliases.Close();return management.Manager{},nil,err}
+ accountAlias:=s.AccountsDatabaseAlias;if accountAlias==""{accountAlias="default"};accountsDB,err:=aliases.For(accountAlias);if err!=nil{_ = aliases.Close();return management.Manager{},nil,err}
+ for _,name:=range aliases.Names(){handle,_:=aliases.For(name);handle.Logger=observability.NewAliasQueryLogger(logs.With("logger","cicadel.database"),200*time.Millisecond,name)}
+ accountsPool,_:=accountsDB.DB()
+ // Accounts settings are typed package settings: AccountOptions in Go, then
+ // CICADEL_ACCOUNTS_* overrides. Invalid values build the app without account
+ // services, so check reports them by key and Start refuses to run.
+ accountSettings:=cicadelsettings.NewPackage(AccountOptions())
+ accountOptions,settingsErr:=accountSettings.Resolve("accounts",s.Env())
+ if settingsErr!=nil || management.IsDatabaseOnlyCommand(args) {
+  close:=func(){_ = aliases.Close()}
+  deps:=Deps{Settings:s,DB:db,Aliases:aliases,Shell:DefaultShell(s),Logger:logs}
+  installed,err:=installedAppsForDeps(deps);if err!=nil{close();return management.Manager{},nil,err}
+  descriptor:=accounts.Descriptor();descriptor.DatabaseAlias=s.AccountsDatabaseAlias;descriptor.Settings=accountSettings
+  app,err:=cicadel.New(s,append([]cicadel.App{{Name:"project",Subscriptions:Subscriptions(),Static:StaticFiles()},{Name:"htmx",Static:htmx.Static()},descriptor,admin.Descriptor()},installed...));if err!=nil{close();return management.Manager{},nil,err}
+  return management.Manager{App:app,DB:db,Databases:aliases,Stdin:os.Stdin,Output:os.Stdout,Stderr:os.Stderr,Commands:AccountCommands(nil,app),CommandHelp:AccountCommandHelp(),MigrationOptions:MigrationOptions(),AfterMigrateAlias:func(ctx context.Context,app *cicadel.Application,alias string,selected *gorm.DB)error{if alias!=accountAlias{return nil};var ready bool;query:="SELECT to_regclass('accounts_permission_catalog') IS NOT NULL";if selected.Dialector.Name()=="sqlite"{query="SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='accounts_permission_catalog')"};if err:=selected.Raw(query).Scan(&ready).Error;err!=nil{return err};if !ready{return nil};return SyncProjectPermissions(ctx,app,selected)}},close,nil
+ }
+ sessionOptions,err:=BrowserSessionOptions(s.SecureCookies);if err!=nil{_ = aliases.Close();return management.Manager{},nil,err}
+ sessionOptions.CSRFTrustedOrigins=s.CSRFTrustedOrigins
+ var store scs.Store
+ stopStore:=func(){}
+ switch os.Getenv("CICADEL_BROWSER_SESSION_STORE") {
+ case "", "postgres":
+  pgStore:=postgresstore.NewWithConfig(accountsPool,postgresstore.Config{TableName:"accounts_browser_sessions",CleanUpInterval:5*time.Minute})
+  store=pgStore;stopStore=pgStore.StopCleanup
+ case "memory":
+  memoryStore:=memstore.NewWithCleanupInterval(5*time.Minute)
+  store=memoryStore;stopStore=memoryStore.StopCleanup
+ default:
+  _ = aliases.Close();return management.Manager{},nil,fmt.Errorf("CICADEL_BROWSER_SESSION_STORE must be postgres or memory")
+ }
+ close:=func(){stopStore();_ = aliases.Close()}
+ accountOptions.DB=accountsDB
+ accountOptions.AttemptLimits,err=AccountAttemptLimits();if err!=nil{close();return management.Manager{},nil,err}
+ if s.SecretKey!="" { keys,e:=signing.NewKeyring(s.SigningKeys());if e!=nil{close();return management.Manager{},nil,e};accountOptions.VerificationSigner,e=keys.Signer("accounts.email-verification");if e!=nil{close();return management.Manager{},nil,e};accountOptions.RecoverySigner,e=keys.Signer("accounts.password-recovery");if e!=nil{close();return management.Manager{},nil,e} }
+ service,err:=accounts.New(accountOptions)
+ if err!=nil {close();return management.Manager{},nil,err}
+ sessions:=security.NewSessionsWithOptions(store,sessionOptions)
+ browser,err:=service.Browser(sessions);if err!=nil{close();return management.Manager{},nil,err}
+ // Every route loads the browser session once and can add or show one-time
+ // messages through flash.From(r.Context()); account pages share the session.
+ messages:=flash.New(sessions)
+ // PublicURL builds the OIDC redirect URI when Google sign-in is configured.
+ auth,err:=browser.HTMLApp(accounts.Pages{Brand:"Cicadel",Logger:logs,PublicURL:os.Getenv("CICADEL_PUBLIC_URL")});if err!=nil{close();return management.Manager{},nil,err}
+ auth.Settings=accountSettings;auth.DatabaseAlias=s.AccountsDatabaseAlias
+ // The admin site at /admin/; register models in RegisterAdmin (admin.go) or via deps.Admin.
+ adminSite,err:=NewAdminSite(db,service,sessions,browser);if err!=nil{close();return management.Manager{},nil,err}
+ apiRegistry:=APIRegistry(db)
+ if err:=apiRegistry.SetAuthenticators(service.APIBearer(),browser.APICookie());err!=nil{close();return management.Manager{},nil,err}
+ deps:=Deps{Settings:s,DB:db,Aliases:aliases,Accounts:service,Browser:browser,Sessions:sessions,Admin:adminSite,API:apiRegistry,Shell:DefaultShell(s),Logger:logs}
+ installed,err:=installedAppsForDeps(deps);if err!=nil{close();return management.Manager{},nil,err}
+ routes,err:=RootURLsWithDeps(deps);if err!=nil{close();return management.Manager{},nil,err}
+ routes=appendUnmountedAPIRoutes(routes,installed,apiRegistry)
+ adminApp:=adminSite.App()
+ app,err:=cicadel.New(s,append([]cicadel.App{{Name:"project",Subscriptions:Subscriptions(),Routes:routes,Static:StaticFiles()},{Name:"htmx",Static:htmx.Static()},auth,adminApp},installed...),append(GlobalMiddleware(s, logs),messages.Middleware)...);if err!=nil{close();return management.Manager{},nil,err}
+ commands:=AccountCommandsWithAPI(service,app,apiRegistry)
+ // Keep projects using an earlier independently pinned accounts module buildable.
+ if provider,ok:=any(browser).(interface{DevSessionCommand(cicadelsettings.Settings,io.Writer)cicadel.Command});ok{
+  commands["dev-session"]=provider.DevSessionCommand(s,os.Stdout)
+ }
+ return management.Manager{App:app,DB:db,Databases:aliases,Stdin:os.Stdin,Output:os.Stdout,Stderr:os.Stderr,Commands:commands,CommandHelp:AccountCommandHelp(),MigrationOptions:MigrationOptions()},close,nil
+}
+
+func appendUnmountedAPIRoutes(routes []urls.Route,installed []cicadel.App,registry *api.Registry)[]urls.Route{
+ if registry==nil{return routes}
+ seen:=make(map[string]bool,len(routes))
+ for _,r:=range routes{seen[r.Method+" "+r.Path]=true}
+ for _,a:=range installed{for _,r:=range a.Routes{seen[r.Method+" "+r.Path]=true}}
+ for _,r:=range registry.AppRoutes(){if !seen[r.Method+" "+r.Path]{routes=append(routes,r)}}
+ return routes
+}
+
+// BrowserSessionOptions reads the project browser policy. Account token
+// lifetimes are configured separately in AccountOptions.
+func BrowserSessionOptions(secure bool)(security.SessionOptions,error){
+ options:=security.SessionOptions{Secure:secure}
+ for _,entry:=range []struct{key string;target *time.Duration}{{"CICADEL_BROWSER_SESSION_LIFETIME",&options.Lifetime},{"CICADEL_BROWSER_SESSION_IDLE_TIMEOUT",&options.IdleTimeout}}{
+  if raw:=os.Getenv(entry.key);raw!=""{value,err:=time.ParseDuration(raw);if err!=nil||value<time.Minute{return options,fmt.Errorf("%s must be a duration of at least one minute",entry.key)};*entry.target=value}
+ }
+ lifetime:=options.Lifetime;if lifetime==0{lifetime=12*time.Hour}
+ idle:=options.IdleTimeout;if idle==0{idle=30*time.Minute}
+ if idle>=lifetime{return options,fmt.Errorf("CICADEL_BROWSER_SESSION_IDLE_TIMEOUT must be shorter than browser session lifetime")}
+ return options,nil
+}

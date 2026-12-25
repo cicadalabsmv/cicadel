@@ -1,0 +1,256 @@
+package kit
+
+import (
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+)
+
+templ navItemLink(item NavItem, sidebar bool) {
+	if href, err := navHref(ctx, item); err != nil {
+		{{ return err }}
+	} else if navActive(ctx, item) {
+		if sidebar {
+			<a href={ href } aria-current="page" class={ sideNavLinkClass(true) }>{ item.Label }</a>
+		} else {
+			<a href={ href } aria-current="page" class={ topNavLinkClass(true) }>{ item.Label }</a>
+		}
+	} else {
+		if sidebar {
+			<a href={ href } class={ sideNavLinkClass(false) }>{ item.Label }</a>
+		} else {
+			<a href={ href } class={ topNavLinkClass(false) }>{ item.Label }</a>
+		}
+	}
+}
+
+templ mobileNavMenu(nav []NavItem, accountNav []NavItem, extra ui.Content) {
+	<details class="relative md:hidden ms-auto">
+		<summary aria-label="Toggle navigation" class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-muted cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+			<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+				<path d="M4 6h16M4 12h16M4 18h16"></path>
+			</svg>
+			<span>Menu</span>
+		</summary>
+		<div class="absolute end-0 z-40 mt-2 w-64 rounded-card border border-border bg-surface p-3 shadow-lg space-y-3">
+			if len(nav) > 0 {
+				<nav aria-label="Mobile navigation" class="space-y-1">
+					for _, item := range nav {
+						@navItemLink(item, true)
+					}
+				</nav>
+			}
+			if len(accountNav) > 0 {
+				<nav aria-label="Mobile account navigation" class="border-t border-border pt-2 space-y-1">
+					for _, item := range accountNav {
+						@navItemLink(item, true)
+					}
+				</nav>
+			}
+			if !extra.Empty() {
+				<div class="border-t border-border pt-2">@extra</div>
+			}
+		</div>
+	</details>
+}
+
+templ shellFooter(text string, slot ui.Content) {
+	<div class="border-t border-border bg-surface-muted/40 py-6 text-sm text-ink-muted">
+		<div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+			if text != "" {
+				<p>{ text }</p>
+			}
+			if !slot.Empty() {
+				<div>@slot</div>
+			}
+		</div>
+	</div>
+}
+
+templ appShellHeader(p AppShellProps, s AppShellSlots) {
+	<div class="border-b border-border bg-surface">
+		<div class="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6 lg:px-8">
+			<a href={ p.BrandHref } class="shrink-0 text-base font-semibold tracking-tight text-ink hover:text-brand transition-colors">{ p.Brand }</a>
+			if p.Layout == "topbar" && len(p.Shell.Nav) > 0 {
+				<nav aria-label="Primary navigation" class="hidden md:flex items-center gap-1">
+					for _, item := range p.Shell.Nav {
+						@navItemLink(item, false)
+					}
+				</nav>
+			}
+			<div class="ms-auto hidden md:flex items-center gap-2">
+				if !s.Header.Empty() {
+					@s.Header
+				}
+				if len(p.Shell.AccountNav) > 0 {
+					<nav aria-label="Account navigation" class="flex items-center gap-1">
+						for _, item := range p.Shell.AccountNav {
+							@navItemLink(item, false)
+						}
+					</nav>
+				}
+			</div>
+			@mobileNavMenu(p.Shell.Nav, p.Shell.AccountNav, s.Header)
+		</div>
+	</div>
+}
+
+templ appShellMain(p AppShellProps, s AppShellSlots) {
+	if p.Layout == "sidebar" {
+		<div class="mx-auto flex w-full max-w-7xl flex-1 gap-8 px-4 py-6 sm:px-6 lg:px-8">
+			if len(p.Shell.Nav) > 0 {
+				<aside aria-label="Sidebar navigation" class="hidden md:block w-60 shrink-0">
+					<nav aria-label="Primary navigation" class="sticky top-6 space-y-1">
+						for _, item := range p.Shell.Nav {
+							@navItemLink(item, true)
+						}
+					</nav>
+				</aside>
+			}
+			<div class="min-w-0 flex-1 space-y-6">
+				@FlashBanner.Call(FlashBannerProps{Messages: p.Messages}, ui.NoSlots{})
+				@s.Children
+			</div>
+		</div>
+	} else {
+		<div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+			@FlashBanner.Call(FlashBannerProps{Messages: p.Messages}, ui.NoSlots{})
+			@s.Children
+		</div>
+	}
+}
+
+templ appShellBody(p AppShellProps, s AppShellSlots) {
+	if p.Shell.FooterText != "" || !s.Footer.Empty() {
+		@layout.Page.Call(
+			layoutPropsFromApp(p),
+			layout.Slots{
+				Header:   ui.Fragment(appShellHeader(p, s)),
+				Children: ui.Fragment(appShellMain(p, s)),
+				Footer:   ui.Fragment(shellFooter(p.Shell.FooterText, s.Footer)),
+				Scripts:  s.Scripts,
+			},
+		)
+	} else {
+		@layout.Page.Call(
+			layoutPropsFromApp(p),
+			layout.Slots{
+				Header:   ui.Fragment(appShellHeader(p, s)),
+				Children: ui.Fragment(appShellMain(p, s)),
+				Scripts:  s.Scripts,
+			},
+		)
+	}
+}
+
+templ authShellMain(p AuthShellProps, s AuthShellSlots) {
+	<div class="min-h-screen flex flex-col items-center justify-center bg-surface-muted px-4 py-12 text-ink">
+		<div class="w-full max-w-md space-y-6">
+			if p.Brand != "" {
+				<div class="text-center">
+					<a href={ p.BrandHref } class="text-xl font-semibold tracking-tight text-ink hover:text-brand transition-colors">{ p.Brand }</a>
+				</div>
+			}
+			<div class="rounded-card border border-border bg-surface p-6 sm:p-8 shadow-sm space-y-5">
+				if p.Heading != "" || p.Subtitle != "" {
+					<div class="space-y-1">
+						if p.Heading != "" {
+							<h1 class="text-xl font-semibold tracking-tight text-ink">{ p.Heading }</h1>
+						}
+						if p.Subtitle != "" {
+							<p class="text-sm text-ink-muted">{ p.Subtitle }</p>
+						}
+					</div>
+				}
+				@FlashBanner.Call(FlashBannerProps{Messages: p.Messages}, ui.NoSlots{})
+				@s.Children
+			</div>
+			if p.FooterText != "" || !s.Footer.Empty() {
+				<div class="text-center text-xs text-ink-muted space-y-2">
+					if p.FooterText != "" {
+						<p>{ p.FooterText }</p>
+					}
+					if !s.Footer.Empty() {
+						<div>@s.Footer</div>
+					}
+				</div>
+			}
+		</div>
+	</div>
+}
+
+templ authShellBody(p AuthShellProps, s AuthShellSlots) {
+	@layout.Page.Call(
+		layoutPropsFromAuth(p),
+		layout.Slots{
+			Children: ui.Fragment(authShellMain(p, s)),
+			Scripts:  s.Scripts,
+		},
+	)
+}
+
+templ marketingShellHeader(p MarketingShellProps, s MarketingShellSlots) {
+	<div class="border-b border-border bg-surface">
+		<div class="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6 lg:px-8">
+			<a href={ p.BrandHref } class="shrink-0 text-base font-semibold tracking-tight text-ink hover:text-brand transition-colors">{ p.Brand }</a>
+			if len(p.Shell.Nav) > 0 {
+				<nav aria-label="Primary navigation" class="hidden md:flex items-center gap-1">
+					for _, item := range p.Shell.Nav {
+						@navItemLink(item, false)
+					}
+				</nav>
+			}
+			<div class="ms-auto hidden md:flex items-center gap-2">
+				if len(p.Shell.AccountNav) > 0 {
+					<nav aria-label="Account navigation" class="flex items-center gap-1">
+						for _, item := range p.Shell.AccountNav {
+							@navItemLink(item, false)
+						}
+					</nav>
+				}
+				if !s.Header.Empty() {
+					@s.Header
+				}
+			</div>
+			@mobileNavMenu(p.Shell.Nav, p.Shell.AccountNav, s.Header)
+		</div>
+	</div>
+}
+
+templ marketingShellMain(p MarketingShellProps, s MarketingShellSlots) {
+	<div class="space-y-12">
+		if !s.Hero.Empty() {
+			<section class="border-b border-border bg-surface-muted/40">
+				<div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+					@s.Hero
+				</div>
+			</section>
+		}
+		<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-10">
+			@FlashBanner.Call(FlashBannerProps{Messages: p.Messages}, ui.NoSlots{})
+			@s.Children
+		</div>
+	</div>
+}
+
+templ marketingShellBody(p MarketingShellProps, s MarketingShellSlots) {
+	if p.Shell.FooterText != "" || !s.Footer.Empty() {
+		@layout.Page.Call(
+			layoutPropsFromMarketing(p),
+			layout.Slots{
+				Header:   ui.Fragment(marketingShellHeader(p, s)),
+				Children: ui.Fragment(marketingShellMain(p, s)),
+				Footer:   ui.Fragment(shellFooter(p.Shell.FooterText, s.Footer)),
+				Scripts:  s.Scripts,
+			},
+		)
+	} else {
+		@layout.Page.Call(
+			layoutPropsFromMarketing(p),
+			layout.Slots{
+				Header:   ui.Fragment(marketingShellHeader(p, s)),
+				Children: ui.Fragment(marketingShellMain(p, s)),
+				Scripts:  s.Scripts,
+			},
+		)
+	}
+}

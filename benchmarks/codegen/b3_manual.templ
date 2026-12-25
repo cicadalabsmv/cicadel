@@ -1,0 +1,143 @@
+package codegenbench
+
+import (
+	"fmt"
+
+	"github.com/cicadalabsmv/cicadel/pkg/flash"
+	"github.com/cicadalabsmv/cicadel/pkg/paginate"
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/form"
+	"github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+	"github.com/cicadalabsmv/cicadel/pkg/views"
+)
+
+templ b3PreNav() {
+	<header class="border-b px-6 py-3 flex items-center justify-between">
+		<a href="/products/" class="font-bold">Catalog</a>
+		<nav class="flex gap-4 text-sm">
+			<a href="/products/">Products</a>
+		</nav>
+	</header>
+}
+
+templ b3PreProdListPage(page paginate.Page[Product], search string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Products", Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b3PreNav()),
+		Children: ui.Fragment(b3PreProdListBody(page, search)),
+	})
+}
+
+templ b3PreProdListBody(page paginate.Page[Product], search string) {
+	<main class="max-w-4xl mx-auto p-6 space-y-4">
+		<div class="flex items-center justify-between">
+			<h1 class="text-2xl font-semibold">Products</h1>
+			<a href="/products/new">New Product</a>
+		</div>
+		<form method="get" action="/products/">
+			<input type="search" name="q" value={ search } placeholder="Search products..."/>
+			<button type="submit">Filter</button>
+		</form>
+		<table>
+			<thead><tr><th>ID</th><th>Name</th><th>SKU</th><th>Price (cents)</th><th>Published</th><th>Actions</th></tr></thead>
+			<tbody>
+				for _, p := range page.Items {
+					<tr>
+						<td>{ fmt.Sprintf("%d", p.ID) }</td>
+						<td><a href={ templ.SafeURL(fmt.Sprintf("/products/%d", p.ID)) }>{ p.Name }</a></td>
+						<td>{ p.SKU }</td>
+						<td>{ fmt.Sprintf("%d", p.PriceCents) }</td>
+						<td>{ fmt.Sprintf("%t", p.Published) }</td>
+						<td>
+							<a href={ templ.SafeURL(fmt.Sprintf("/products/%d", p.ID)) }>View</a>
+							<a href={ templ.SafeURL(fmt.Sprintf("/products/%d/edit", p.ID)) }>Edit</a>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@paginate.Nav.Call(paginate.Navigation(page), ui.NoSlots{})
+	</main>
+}
+
+templ b3PreProdDetailPage(p *Product, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: p.Name + " — Products", CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b3PreNav()),
+		Children: ui.Fragment(b3PreProdDetailBody(p, csrf)),
+	})
+}
+
+templ b3PreProdDetailBody(p *Product, csrf string) {
+	<main class="max-w-3xl mx-auto p-6 space-y-4">
+		<a href="/products/">Back to Products</a>
+		<h1>{ p.Name }</h1>
+		<dl>
+			<dt>ID</dt><dd>{ fmt.Sprintf("%d", p.ID) }</dd>
+			<dt>Name</dt><dd>{ p.Name }</dd>
+			<dt>SKU</dt><dd>{ p.SKU }</dd>
+			<dt>Price Cents</dt><dd>{ fmt.Sprintf("%d", p.PriceCents) }</dd>
+			<dt>Description</dt><dd>{ p.Description }</dd>
+			<dt>Published</dt><dd>{ fmt.Sprintf("%t", p.Published) }</dd>
+		</dl>
+		<div class="flex gap-3">
+			<a href={ templ.SafeURL(fmt.Sprintf("/products/%d/edit", p.ID)) }>Edit</a>
+			<form method="post" action={ templ.SafeURL(fmt.Sprintf("/products/%d/publish", p.ID)) }>
+				@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+				<button type="submit">Publish</button>
+			</form>
+			<a href={ templ.SafeURL(fmt.Sprintf("/products/%d/delete", p.ID)) }>Delete</a>
+		</div>
+	</main>
+}
+
+templ b3PreProdFormPage(title string, action string, cancelURL string, state views.FormState[Product], csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: title, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b3PreNav()),
+		Children: ui.Fragment(b3PreProdFormBody(title, action, cancelURL, state, csrf)),
+	})
+}
+
+templ b3PreProdFormBody(title string, action string, cancelURL string, state views.FormState[Product], csrf string) {
+	<main class="max-w-2xl mx-auto p-6 space-y-4">
+		<h1>{ title }</h1>
+		if state.Conflict {
+			<p role="alert">This product changed while you were editing.</p>
+		}
+		if state.Errors[""] != "" {
+			<p role="alert">{ state.Errors[""] }</p>
+		}
+		<form method="post" action={ templ.SafeURL(action) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if state.Version != "" {
+				<input type="hidden" name="_version" value={ state.Version }/>
+			}
+			@form.Field.Call(form.FieldProps{ID: "id_name", Name: "name", Label: "Name", Value: state.Values.Get("name"), Error: state.Errors["name"], Required: true, MaxLength: 200}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_sku", Name: "sku", Label: "SKU", Value: state.Values.Get("sku"), Error: state.Errors["sku"], Required: true, MaxLength: 64}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_price_cents", Name: "price_cents", Label: "Price Cents", Type: "number", Value: state.Values.Get("price_cents"), Error: state.Errors["price_cents"], Required: true}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_description", Name: "description", Label: "Description", Value: state.Values.Get("description"), Error: state.Errors["description"], Multiline: true}, ui.NoSlots{})
+			@form.Field.Call(form.FieldProps{ID: "id_published", Name: "published", Label: "Published", Type: "checkbox", Checked: state.Values.Get("published") == "on" || state.Values.Get("published") == "true"}, ui.NoSlots{})
+			<button type="submit">Save Product</button>
+			<a href={ templ.SafeURL(cancelURL) }>Cancel</a>
+		</form>
+	</main>
+}
+
+templ b3PreProdDeletePage(p *Product, version string, csrf string, messages []flash.Message) {
+	@layout.Page.Call(layout.Props{Title: "Delete " + p.Name, CSRFToken: csrf, Messages: messages}, layout.Slots{
+		Header:   ui.Fragment(b3PreNav()),
+		Children: ui.Fragment(b3PreProdDeleteBody(p, version, csrf)),
+	})
+}
+
+templ b3PreProdDeleteBody(p *Product, version string, csrf string) {
+	<main class="max-w-xl mx-auto p-6 space-y-4">
+		<h1>Delete { p.Name }?</h1>
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/products/%d/delete", p.ID)) }>
+			@form.CSRF.Call(form.CSRFProps{Token: csrf}, ui.NoSlots{})
+			if version != "" {
+				<input type="hidden" name="_version" value={ version }/>
+			}
+			<button type="submit">Confirm Delete</button>
+			<a href={ templ.SafeURL(fmt.Sprintf("/products/%d", p.ID)) }>Cancel</a>
+		</form>
+	</main>
+}

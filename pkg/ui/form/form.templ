@@ -1,0 +1,56 @@
+package form
+
+import "strconv"
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+
+templ field(p FieldProps, _ ui.NoSlots) {
+ if p.Type == "hidden" {
+  <input type="hidden" id={ p.ID } name={ p.Name } value={ p.Value }/>
+ } else {
+  <div>
+   if p.Type == "radio" {
+    {{ set := selectionSet(&p) }}
+    <fieldset id={ p.ID } aria-describedby={ described(p.ID, p.Help, p.Error) } aria-invalid={ strconv.FormatBool(p.Error != "") } disabled?={ p.Disabled }>
+     <legend>{ p.Label }</legend>
+     for i, choice := range p.Choices {
+      {{ choiceID := p.ID + "-" + strconv.Itoa(i) }}
+      <input type="radio" id={ choiceID } name={ p.Name } value={ choice.Value } checked?={ selected(&p, set, choice.Value) } required?={ p.Required }/>
+      <label for={ choiceID }>{ choice.Label }</label>
+     }
+    </fieldset>
+   } else {
+    <label for={ p.ID }>{ p.Label }</label>
+    if p.Multiline {
+     <textarea id={ p.ID } name={ p.Name } required?={ p.Required } disabled?={ p.Disabled } aria-describedby={ described(p.ID, p.Help, p.Error) } aria-invalid={ strconv.FormatBool(p.Error != "") }
+      if p.MaxLength > 0 { maxlength={ strconv.Itoa(p.MaxLength) } }
+     >{ p.Value }</textarea>
+    } else if p.Type == "select" {
+     {{ set := selectionSet(&p) }}
+     <select id={ p.ID } name={ p.Name } multiple?={ p.Multiple } required?={ p.Required } disabled?={ p.Disabled } aria-describedby={ described(p.ID, p.Help, p.Error) } aria-invalid={ strconv.FormatBool(p.Error != "") }>
+      for _, choice := range p.Choices {
+       <option value={ choice.Value } selected?={ selected(&p, set, choice.Value) }>{ choice.Label }</option>
+      }
+     </select>
+    } else {
+     <input id={ p.ID } name={ p.Name } type={ p.Type } required?={ p.Required } disabled?={ p.Disabled } aria-describedby={ described(p.ID, p.Help, p.Error) } aria-invalid={ strconv.FormatBool(p.Error != "") }
+      if p.Type == "checkbox" { value="on" checked?={ p.Checked } }
+      if p.Type != "checkbox" && p.Type != "file" && p.Type != "password" { value={ p.Value } }
+      if p.Autocomplete != "" { autocomplete={ p.Autocomplete } }
+      if p.Step != "" { step={ p.Step } }
+      if p.MaxLength > 0 { maxlength={ strconv.Itoa(p.MaxLength) } }
+     />
+    }
+   }
+   if p.Help != "" {
+    <span id={ p.ID+"-help" }>{ p.Help }</span>
+   }
+   if p.Error != "" {
+    <span id={ p.ID+"-error" } role="alert">{ p.Error }</span>
+   }
+  </div>
+ }
+}
+
+templ csrf(p CSRFProps, _ ui.NoSlots) {
+ <input type="hidden" name="csrf_token" value={ p.Token }/>
+}

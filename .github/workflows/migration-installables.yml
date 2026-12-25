@@ -1,0 +1,41 @@
+name: Migration installables
+on: [push, pull_request, workflow_call]
+permissions:
+  contents: read
+jobs:
+  installables:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: cicadel
+          POSTGRES_PASSWORD: cicadel
+          POSTGRES_DB: migrations_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      CICADEL_TEST_DATABASE_URL: postgres://cicadel:cicadel@localhost:5432/migrations_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build migrations against its published requirements
+        run: GOWORK=off go build ./... && GOWORK=off go vet ./...
+        working-directory: contrib/migrations
+      - name: Build querygen against its published requirements
+        run: GOWORK=off go build ./... && GOWORK=off go vet ./...
+        working-directory: contrib/querygen
+      - run: go test -race ./...
+        working-directory: contrib/migrations
+      - run: go vet ./...
+        working-directory: contrib/migrations
+      - run: go run ./cmd/cicadel-models --check --out example/modelregistry/models.gen.go ./example/models
+        working-directory: contrib/migrations
+      - run: go test -race ./...
+        working-directory: contrib/querygen
+      - run: go vet ./...
+        working-directory: contrib/querygen

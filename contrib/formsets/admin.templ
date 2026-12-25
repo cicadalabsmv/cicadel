@@ -1,0 +1,33 @@
+package formsets
+
+import "strconv"
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+import field "github.com/cicadalabsmv/cicadel/pkg/ui/form"
+
+templ inlineEditor(p inlinePage) {
+ <fieldset>
+  <legend>{ p.Label }</legend>
+  if p.Error != "" {
+   <p role="alert">{ p.Error }</p>
+  }
+  <input type="hidden" name={ p.Prefix+"-TOTAL_FORMS" } value={ strconv.Itoa(len(p.Rows)) }/>
+  for _, row := range p.Rows {
+   <fieldset>
+    <legend>{ "Row "+strconv.Itoa(row.Index+1) }</legend>
+    <input type="hidden" name={ p.Prefix+"-"+strconv.Itoa(row.Index)+"-id" } value={ row.ID }/>
+    if row.Version != "" {
+     <input type="hidden" name={ p.Prefix+"-"+strconv.Itoa(row.Index)+"-_version" } value={ row.Version }/>
+    }
+    if row.Error != "" {
+     <p role="alert">{ row.Error }</p>
+    }
+    for _, control := range row.Controls {
+     @field.Field.Call(control,ui.NoSlots{})
+    }
+    if p.AllowDelete {
+     @field.Field.Call(field.FieldProps{ID:p.Prefix+"-"+strconv.Itoa(row.Index)+"-DELETE",Name:p.Prefix+"-"+strconv.Itoa(row.Index)+"-DELETE",Label:"Delete row",Type:"checkbox",Checked:row.Delete},ui.NoSlots{})
+    }
+   </fieldset>
+  }
+ </fieldset>
+}

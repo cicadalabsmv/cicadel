@@ -1,0 +1,73 @@
+package articles
+
+import "fmt"
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+import field "github.com/cicadalabsmv/cicadel/pkg/ui/form"
+import "github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+
+templ listBody(rows []Article, userID int64, csrf string) {
+ <h1>Articles</h1>
+ if userID != 0 {
+  <a href="/articles/new">Write an article</a>
+  <form method="post" action="/logout">
+   @field.CSRF.Call(field.CSRFProps{Token:csrf},ui.NoSlots{})
+   <button>Sign out</button>
+  </form>
+ } else {
+  <a href="/login">Sign in</a>
+ }
+ <ul>
+  for _, a := range rows {
+   <li><a href={ fmt.Sprintf("/articles/%d",a.ID) }>{ a.Title }</a> by { a.Author.Username }</li>
+  }
+  if len(rows)==0 {
+   <li>No articles yet.</li>
+  }
+ </ul>
+}
+
+templ listPage(rows []Article, userID int64, csrf string) {
+ @layout.Page.Call(layout.Props{Title:"Cicadel articles"},layout.Slots{Children:ui.Fragment(listBody(rows,userID,csrf))})
+}
+
+templ detailBody(a Article,userID int64) {
+ <a href="/">All articles</a><h1>{ a.Title }</h1><p>By { a.Author.Username }</p><p>{ a.Body }</p>
+ if userID==a.AuthorID {
+  <a href={ fmt.Sprintf("/articles/%d/edit",a.ID) }>Edit</a>
+ }
+}
+
+templ detailPage(a Article,userID int64) {
+ @layout.Page.Call(layout.Props{Title:a.Title},layout.Slots{Children:ui.Fragment(detailBody(a,userID))})
+}
+
+templ editBody(a Article,errors map[string]string,csrf string) {
+ <h1>Edit article</h1>
+ <form method="post">
+  @field.CSRF.Call(field.CSRFProps{Token:csrf},ui.NoSlots{})
+  @field.Field.Call(field.FieldProps{ID:"title",Name:"title",Label:"Title",Value:a.Title,Error:errors["title"],Required:true,MaxLength:200},ui.NoSlots{})
+  @field.Field.Call(field.FieldProps{ID:"body",Name:"body",Label:"Body",Value:a.Body,Error:errors["body"],Required:true,Multiline:true,MaxLength:20000},ui.NoSlots{})
+  <button>Save</button>
+ </form>
+}
+
+templ editPage(a Article,errors map[string]string,csrf string) {
+ @layout.Page.Call(layout.Props{Title:"Edit article"},layout.Slots{Children:ui.Fragment(editBody(a,errors,csrf))})
+}
+
+templ loginBody(message,csrf string) {
+ <h1>Sign in</h1>
+ if message!="" {
+ <p role="alert">{ message }</p>
+ }
+ <form method="post">
+  @field.CSRF.Call(field.CSRFProps{Token:csrf},ui.NoSlots{})
+  @field.Field.Call(field.FieldProps{ID:"username",Name:"username",Label:"Username",Autocomplete:"username",Required:true},ui.NoSlots{})
+  @field.Field.Call(field.FieldProps{ID:"password",Name:"password",Label:"Password",Type:"password",Autocomplete:"current-password",Required:true},ui.NoSlots{})
+  <button>Sign in</button>
+ </form>
+}
+
+templ loginPage(message,csrf string) {
+ @layout.Page.Call(layout.Props{Title:"Sign in"},layout.Slots{Children:ui.Fragment(loginBody(message,csrf))})
+}

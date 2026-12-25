@@ -1,0 +1,159 @@
+package project
+
+import (
+ "context"
+ "fmt"
+ "net/mail"
+ "net/url"
+ "os"
+ "strconv"
+ "strings"
+ "time"
+
+ "github.com/cicadalabsmv/cicadel"
+ "github.com/cicadalabsmv/cicadel/pkg/api"
+ "github.com/cicadalabsmv/cicadel/contrib/accounts"
+ "github.com/cicadalabsmv/cicadel/pkg/cache"
+ ymail "github.com/cicadalabsmv/cicadel/pkg/mail"
+ "github.com/cicadalabsmv/cicadel/pkg/management"
+ "github.com/cicadalabsmv/cicadel/pkg/middleware/ratelimit"
+ "gorm.io/gorm"
+)
+
+// CustomPermissions declares application-specific actions by app name. Model
+// names use the app_model namespace, for example blog_post.publish.
+func CustomPermissions() map[string][]accounts.PermissionSpec { return nil }
+
+// SyncProjectPermissions runs after migrate applies recorded schema changes.
+func SyncProjectPermissions(ctx context.Context, app *cicadel.Application, db *gorm.DB) error {
+ service,err:=accounts.New(accounts.Options{DB:db});if err!=nil{return err}
+ return service.SyncApplicationPermissions(ctx,app,CustomPermissions())
+}
+
+// AccountOptions are the project's accounts settings before environment
+// overrides. A deployment may set CICADEL_ACCOUNTS_BCRYPT_COST,
+// CICADEL_ACCOUNTS_SESSION_LIFETIME, CICADEL_ACCOUNTS_RECOVERY_LIFETIME and
+// CICADEL_ACCOUNTS_IDLE_TIMEOUT; manage.go apps lists the resolved values.
+// Generated projects select Argon2id, standard password validators and
+// case-insensitive usernames (CICADEL_ACCOUNTS_CASE_INSENSITIVE_USERNAMES).
+// CICADEL_ACCOUNTS_ARGON_MEMORY, CICADEL_ACCOUNTS_ARGON_ITERATIONS,
+// CICADEL_ACCOUNTS_ARGON_PARALLELISM and CICADEL_ACCOUNTS_MINIMUM_PASSWORD_LENGTH
+// are bounded tuning settings.
+//
+// Setting CICADEL_ACCOUNTS_GOOGLE_CLIENT_ID and
+// CICADEL_ACCOUNTS_GOOGLE_CLIENT_SECRET (with CICADEL_PUBLIC_URL) adds
+// "Continue with Google" to the sign-in page. Usernames in this starter are
+// operator-verified email addresses, so LinkVerifiedEmail lets a Google
+// account with the same verified address sign in to its existing account.
+// Google sign-in never creates accounts unless SocialSignup is enabled
+// (CICADEL_ACCOUNTS_SOCIAL_SIGNUP=true).
+func AccountOptions() accounts.Options {
+ return accounts.Options{Cost:12,PreferredHasher:"argon2id",StandardPasswordValidators:true,CaseInsensitiveUsernames:true,SessionLifetime:24*time.Hour,RecoveryLifetime:30*time.Minute,DeliverRecovery:DeliverRecovery,DeliverVerification:DeliverVerification,NotifyExistingAccount:NotifyExistingAccount,DeliverEmailChange:DeliverEmailChange,NotifyOldEmail:NotifyOldEmail,LinkVerifiedEmail:true}
+}
+
+// AccountAttemptLimits uses the framework rate limiter for each public action.
+// Use a shared cache backend when running more than one server instance.
+func AccountAttemptLimits()(accounts.AttemptLimits,error){
+ backend,err:=cache.NewMemoryBackend(10000,128);if err!=nil{return accounts.AttemptLimits{},err}
+ registry,err:=cache.NewRegistry(map[string]cache.Alias{"accounts":{Backend:backend,Namespace:"accounts",Version:"1"}});if err!=nil{return accounts.AttemptLimits{},err}
+ client,err:=registry.Lookup("accounts");if err!=nil{return accounts.AttemptLimits{},err}
+ makeLimit:=func(name string,count int)(*ratelimit.Limiter,error){return ratelimit.New(ratelimit.Config{Cache:client,Name:name,Limit:count,Window:15*time.Minute})}
+ login,err:=makeLimit("login",10);if err!=nil{return accounts.AttemptLimits{},err}
+ recovery,err:=makeLimit("recovery",5);if err!=nil{return accounts.AttemptLimits{},err}
+ registration,err:=makeLimit("registration",5);if err!=nil{return accounts.AttemptLimits{},err}
+ return accounts.AttemptLimits{Login:login,Recovery:recovery,Registration:registration},nil
+}
+
+// Account usernames in this starter are verified email addresses. Provisioning is
+// operator-owned: confirm ownership before running createuser. There is no public
+// registration endpoint that can assign an unverified recovery destination.
+//
+// Every build registers these commands so help lists them; a build without the
+// accounts service (offline commands, invalid settings) passes nil.
+func AccountCommands(service *accounts.Service, app *cicadel.Application) map[string]management.Command {
+ return AccountCommandsWithAPI(service, app, nil)
+}
+
+func AccountCommandsWithAPI(service *accounts.Service, app *cicadel.Application, registry *api.Registry) map[string]management.Command {
+ if registry == nil {
+  registry = APIRegistry()
+ }
+ return map[string]management.Command{
+ "dev-session":func(context.Context,[]string)error{return fmt.Errorf("dev-session requires a database and a compatible accounts module")},
+ "openapi":registry.OpenAPICommand(APIOptions()),
+ "syncpermissions":func(ctx context.Context,args []string)error{if service==nil||app==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=0{return fmt.Errorf("usage: syncpermissions")};return service.SyncApplicationPermissions(ctx,app,CustomPermissions())},
+ "group-create":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=1{return fmt.Errorf("usage: group-create NAME")};_,err:=service.CreateGroup(ctx,args[0]);return err},
+ "group-add-member":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=2{return fmt.Errorf("usage: group-add-member GROUP_ID USER_ID")};group,err:=parseAccountID(args[0]);if err!=nil{return err};user,err:=parseAccountID(args[1]);if err!=nil{return err};return service.AddMember(ctx,group,user)},
+ "group-remove-member":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=2{return fmt.Errorf("usage: group-remove-member GROUP_ID USER_ID")};group,err:=parseAccountID(args[0]);if err!=nil{return err};user,err:=parseAccountID(args[1]);if err!=nil{return err};return service.RemoveMember(ctx,group,user)},
+ "group-grant":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=2{return fmt.Errorf("usage: group-grant GROUP_ID PERMISSION")};group,err:=parseAccountID(args[0]);if err!=nil{return err};return service.Grant(ctx,group,args[1])},
+ "group-deny":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=2{return fmt.Errorf("usage: group-deny GROUP_ID PERMISSION")};group,err:=parseAccountID(args[0]);if err!=nil{return err};return service.Deny(ctx,group,args[1])},
+ "user-grant":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=2{return fmt.Errorf("usage: user-grant USER_ID PERMISSION")};user,err:=parseAccountID(args[0]);if err!=nil{return err};return service.GrantUser(ctx,user,args[1])},
+ "user-deny":func(ctx context.Context,args []string)error{if service==nil{return fmt.Errorf("database and accounts service required")};if len(args)!=2{return fmt.Errorf("usage: user-deny USER_ID PERMISSION")};user,err:=parseAccountID(args[0]);if err!=nil{return err};return service.DenyUser(ctx,user,args[1])},
+ "createuser":func(ctx context.Context,args []string)error {
+  if service==nil{return fmt.Errorf("createuser requires DATABASE_URL and valid accounts settings; run manage.go check")}
+  if len(args)!=1{return fmt.Errorf("usage: createuser VERIFIED_EMAIL (password from CICADEL_USER_PASSWORD)")}
+  address,err:=mail.ParseAddress(args[0]);if err!=nil||address.Address!=args[0]{return fmt.Errorf("username must be a verified email address")}
+  _,err=service.CreateUser(ctx,accounts.UserInput{Username:args[0],Email:args[0],Password:os.Getenv("CICADEL_USER_PASSWORD")});return err
+ },"createsuperuser":func(ctx context.Context,args []string)error {
+  if service==nil{return fmt.Errorf("createsuperuser requires DATABASE_URL and valid accounts settings; run manage.go check")}
+  if len(args)!=1{return fmt.Errorf("usage: createsuperuser VERIFIED_EMAIL (password from CICADEL_USER_PASSWORD)")}
+  address,err:=mail.ParseAddress(args[0]);if err!=nil||address.Address!=args[0]{return fmt.Errorf("username must be a verified email address")}
+  _,err=service.CreateUser(ctx,accounts.UserInput{Username:args[0],Email:args[0],Password:os.Getenv("CICADEL_USER_PASSWORD"),Superuser:true});return err
+ }}
+}
+
+func parseAccountID(raw string)(int64,error){id,err:=strconv.ParseInt(raw,10,64);if err!=nil||id<=0{return 0,fmt.Errorf("account ID must be a positive integer")};return id,nil}
+
+// AccountCommandHelp describes AccountCommands for manage.go help.
+func AccountCommandHelp() map[string]string {
+ return map[string]string{"dev-session":"dev-session --user EMAIL [--ttl 15m]: emit a local development session credential. Requires Debug, CICADEL_DEV_AUTH=1, SecureRedirect off and a loopback IP.","openapi":"openapi [FILE] [--check]: write or verify the deterministic OpenAPI document.","createuser":"createuser VERIFIED_EMAIL: create a user whose username is an operator-verified email address; the password is read from CICADEL_USER_PASSWORD.","createsuperuser":"createsuperuser VERIFIED_EMAIL: like createuser, and the user is staff and a superuser, with every permission on /admin/.","syncpermissions":"syncpermissions: refresh default and custom permission catalog after model changes.","group-create":"group-create NAME: create a permission group.","group-add-member":"group-add-member GROUP_ID USER_ID: add a user to a group.","group-remove-member":"group-remove-member GROUP_ID USER_ID: remove a user from a group.","group-grant":"group-grant GROUP_ID PERMISSION: grant an exact permission.","group-deny":"group-deny GROUP_ID PERMISSION: remove a group grant.","user-grant":"user-grant USER_ID PERMISSION: grant a user directly.","user-deny":"user-deny USER_ID PERMISSION: remove a direct user grant."}
+}
+
+// DeliverRecovery uses the stored, operator-verified username, never an address
+// supplied separately by the recovery request. Tokens are never written to logs.
+func DeliverRecovery(ctx context.Context,user accounts.User,token string) error {
+ origin,err:=url.Parse(os.Getenv("CICADEL_PUBLIC_URL"))
+ if err!=nil||origin.Host==""||origin.Scheme!="https"||origin.User!=nil||origin.RawQuery!=""||origin.Fragment!=""||origin.Path!=""&&origin.Path!="/"{return fmt.Errorf("CICADEL_PUBLIC_URL must be an HTTPS origin")}
+ address,err:=mail.ParseAddress(user.Username);if err!=nil||address.Address!=user.Username{return fmt.Errorf("account has no verified recovery address")}
+ origin.Path="/accounts/reset";origin.RawQuery=url.Values{"token":{token}}.Encode()
+ subject,text:=RecoveryEmail(origin.String());return sendAccountEmail(ctx,address.Address,subject,text)
+}
+
+// These functions are the starter's editable email templates. Keep the token
+// out of logs and send only to the address being confirmed.
+func RecoveryEmail(link string)(string,string){return "Reset your password",strings.Join([]string{"Reset your password using this link:",link,"If you did not request a reset, you can ignore this message."},"\n\n")}
+func VerificationEmail(link string)(string,string){return "Verify your email", "Verify your email using this link:\n\n"+link}
+func EmailChangeEmail(link string)(string,string){return "Confirm your new email", "Confirm your new email using this link:\n\n"+link}
+func ExistingAccountNotice()(string,string){return "Registration attempt", "Someone tried to create an account with this email address, which already has an account. If this was you, sign in or reset your password. Otherwise you can ignore this message."}
+func OldEmailNotice(newAddress string)(string,string){return "Email change requested", "A change to "+newAddress+" was requested for your account. If this was not you, contact the application administrator."}
+
+// AccountMailTransport may be replaced by a project-owned transport, such as
+// an in-process capture in application tests. Nil selects the configured SMTP.
+var AccountMailTransport ymail.Transport
+
+func accountLink(route,token string)(string,error){
+ origin,err:=url.Parse(os.Getenv("CICADEL_PUBLIC_URL"))
+ if err!=nil||origin.Host==""||origin.Scheme!="https"||origin.User!=nil||origin.RawQuery!=""||origin.Fragment!=""||origin.Path!=""&&origin.Path!="/"{return "",fmt.Errorf("CICADEL_PUBLIC_URL must be an HTTPS origin")}
+ origin.Path=route;origin.RawQuery=url.Values{"token":{token}}.Encode();return origin.String(),nil
+}
+func sendAccountEmail(ctx context.Context,address,subject,text string)error{
+ parsed,err:=mail.ParseAddress(address);if err!=nil||parsed.Address!=address{return fmt.Errorf("invalid account email address")}
+ transport:=AccountMailTransport
+ if transport==nil{transport=ymail.SMTP{Address:os.Getenv("CICADEL_SMTP_ADDRESS"),Username:os.Getenv("CICADEL_SMTP_USERNAME"),Password:os.Getenv("CICADEL_SMTP_PASSWORD")}}
+ sender:=ymail.Sender{Transport:transport}
+ return sender.Send(ctx,ymail.Message{From:os.Getenv("CICADEL_MAIL_FROM"),To:[]string{address},Subject:subject,Text:text})
+}
+func DeliverVerification(ctx context.Context,user accounts.User,token string)error{
+ link,err:=accountLink("/accounts/verify",token);if err!=nil{return err};subject,text:=VerificationEmail(link);return sendAccountEmail(ctx,user.Email,subject,text)
+}
+// NotifyExistingAccount tells an account holder that their address was used to
+// register, so registering an existing address sends one email just like a new one.
+func NotifyExistingAccount(ctx context.Context,user accounts.User)error{
+ address:=user.Email;if address==""{address=user.Username};subject,text:=ExistingAccountNotice();return sendAccountEmail(ctx,address,subject,text)
+}
+func DeliverEmailChange(ctx context.Context,_ accounts.User,address,token string)error{
+ link,err:=accountLink("/accounts/confirm-email",token);if err!=nil{return err};subject,text:=EmailChangeEmail(link);return sendAccountEmail(ctx,address,subject,text)
+}
+func NotifyOldEmail(ctx context.Context,user accounts.User,newAddress string)error{
+ subject,text:=OldEmailNotice(newAddress);return sendAccountEmail(ctx,user.Email,subject,text)
+}

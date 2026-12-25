@@ -1,0 +1,11 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  url: <%= ENV.fetch("DATABASE_URL", "postgres://postgres@127.0.0.1:5432/bench_chirps?sslmode=disable") %>
+  pool: <%= ENV.fetch("MAX_OPEN_CONNS") { [10, ENV.fetch("RAILS_MAX_THREADS", 5).to_i].max } %>
+
+development:
+  <<: *default
+
+production:
+  <<: *default

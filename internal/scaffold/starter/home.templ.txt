@@ -1,0 +1,30 @@
+package project
+
+import "github.com/cicadalabsmv/cicadel/pkg/flash"
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+import "github.com/cicadalabsmv/cicadel/pkg/ui/layout"
+
+templ welcome() {
+ <div class="account-shell">
+  <aside class="account-art" aria-hidden="true">
+   <div class="light-column"></div><div class="light-haze"></div><div class="light-grid"></div>
+   <div class="art-marker"><span class="status-dot"></span><span>Cicadel</span></div>
+  </aside>
+  <div class="account-main">
+   <a class="brand-link" href="/">Cicadel<span class="brand-mark" aria-hidden="true">↗</span></a>
+   <section class="account-card" aria-labelledby="project-title">
+    <div class="section-mark" aria-hidden="true"></div>
+    <h1 id="project-title">Application</h1>
+    <p class="account-user">Application started.</p>
+    <nav class="account-links" aria-label="Application">
+     HOME_LINKS
+    </nav>
+   </section>
+   <footer class="account-footer">Cicadel<span>Application</span></footer>
+  </div>
+ </div>
+}
+
+templ home(stylesheet string, messages []flash.Message) {
+ @layout.Page.Call(layout.Props{Title:"Application",Stylesheet:stylesheet,Messages:messages},layout.Slots{Children:ui.Fragment(welcome())})
+}

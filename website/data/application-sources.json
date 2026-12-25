@@ -1,0 +1,13 @@
+[
+  "SECURITY.md",
+  "contrib/migrations/example/migrations/README.md",
+  "docs/reference/forms.md",
+  "examples/component-library/README.md",
+  "docs/skills/cicadel-workflow/SKILL.md",
+  "docs/skills/cicadel-components/SKILL.md",
+  "docs/skills/cicadel-components/references/patterns.md",
+  "docs/skills/cicadel-installables/SKILL.md",
+  "docs/skills/cicadel-installables/references/data-and-verification.md",
+  "docs/skills/cicadel-installables/references/package-authoring.md",
+  "docs/skills/cicadel-installables/references/runtime-contracts.md"
+]

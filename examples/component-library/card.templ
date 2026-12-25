@@ -1,0 +1,17 @@
+package cards
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+
+templ card(p Props,s Slots) {
+ {{ attributes, err := ui.Merge(ui.Attributes{{Name:"class",Value:"card"}},p.Attributes) }}
+ if err != nil {
+  @invalid(err)
+ } else {
+  <section { attributes... }>
+   <h2>{ p.Title }</h2>
+   @s.Children
+   if !s.Footer.Empty() {
+    <footer>@s.Footer</footer>
+   }
+  </section>
+ }
+}

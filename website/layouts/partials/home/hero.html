@@ -1,0 +1,26 @@
+<section class="hero" aria-labelledby="headline">
+  <div>
+    <h1 id="headline">Django’s structure.<br><span>Go’s speed.</span></h1>
+    <p class="lede">Cicadel brings Django’s exact project and app structure to compiled Go. Transactional PostgreSQL background tasks and a reactive server-rendered UI are built in. In our JSON API benchmark, Cicadel handled <a href="#benchmarks">6–8× as many requests per second</a> as vanilla Django.</p>
+    <div class="actions">
+      <a class="button button-primary" href="/en/{{ . }}/intro/tutorial/">Start building <span aria-hidden="true">→</span></a>
+      <a class="button button-ghost" href="#architecture">Explore the framework</a>
+    </div>
+  </div>
+  <figure class="ascii-scene" aria-hidden="true">
+    <svg viewBox="0 0 500 420" fill="none" stroke="currentColor" stroke-width="1">
+      <circle cx="250" cy="210" r="184" stroke-dasharray="2 6"/>
+      <path d="M250 0v420M0 210h500M42 48l416 324M42 372 458 48" stroke-dasharray="4 7"/>
+      <g id="veins">
+        <path d="M248 118Q62 140 12 318Q93 343 224 203M12 318l97-76 56-15 83-109M109 242l-43-23m99 8-17-78m-3 105-36-12-3-63"/>
+        <path d="M48 101h16m-8-8v16M115 360h12m-6-6v12M10 210h12m-6-6v12"/>
+      </g>
+      <use href="#veins" transform="translate(500 0) scale(-1 1)"/>
+    </svg>
+    <div class="glyphs" style="--cols: {{ hugo.Data.cicada.cols }}">
+      <pre class="ascii-adult">{{ hugo.Data.cicada.art }}</pre>
+      <pre class="ascii-shell">{{ hugo.Data.cicada.shell }}</pre>
+      <pre class="ascii-dust"></pre>
+    </div>
+  </figure>
+</section>

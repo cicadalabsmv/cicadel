@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" role="img" aria-labelledby="rl-title rl-desc">
+  <title id="rl-title">How a request flows through a Cicadel application</title>
+  <desc id="rl-desc">A browser request passes through middleware, then the URL router, to your view. The view reads and writes models in PostgreSQL, renders a typed component, and the HTML response returns to the browser.</desc>
+  <style>
+    .rl-box { fill: var(--diagram-box, #0d160b); stroke: var(--diagram-line, #2b3f24); stroke-width: 1.5; }
+    .rl-hot { fill: var(--diagram-hot, #112410); stroke: var(--accent, #7dff3a); stroke-width: 2; }
+    .rl-title { fill: var(--diagram-text, #ecf8e6); font: 600 15px var(--font-sans, ui-sans-serif, system-ui, sans-serif); }
+    .rl-sub { fill: var(--diagram-muted, #93a98b); font: 11px var(--font-mono, ui-monospace, monospace); }
+    .rl-flow { stroke: var(--accent, #7dff3a); stroke-width: 2; fill: none; }
+    .rl-back { stroke: var(--diagram-muted, #93a98b); stroke-width: 1.5; fill: none; stroke-dasharray: 5 5; }
+    .rl-head { fill: var(--accent, #7dff3a); }
+    .rl-head-back { fill: var(--diagram-muted, #93a98b); }
+    .rl-label { fill: var(--diagram-muted, #93a98b); font: 12px var(--font-sans, ui-sans-serif, system-ui, sans-serif); }
+  </style>
+  <defs>
+    <marker id="rl-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="rl-head" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="rl-arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="rl-head-back" d="M0 0 10 5 0 10z"/></marker>
+  </defs>
+  <rect class="rl-box" x="8" y="40" width="124" height="68" rx="12"/>
+  <text class="rl-title" x="70" y="70" text-anchor="middle">Browser</text>
+  <text class="rl-sub" x="70" y="90" text-anchor="middle">GET /notes/</text>
+
+  <rect class="rl-box" x="164" y="40" width="124" height="68" rx="12"/>
+  <text class="rl-title" x="226" y="70" text-anchor="middle">Middleware</text>
+  <text class="rl-sub" x="226" y="90" text-anchor="middle">session · CSRF</text>
+
+  <rect class="rl-box" x="320" y="40" width="124" height="68" rx="12"/>
+  <text class="rl-title" x="382" y="70" text-anchor="middle">urls.go</text>
+  <text class="rl-sub" x="382" y="90" text-anchor="middle">named routes</text>
+
+  <rect class="rl-hot" x="476" y="40" width="124" height="68" rx="12"/>
+  <text class="rl-title" x="538" y="70" text-anchor="middle">View</text>
+  <text class="rl-sub" x="538" y="90" text-anchor="middle">your handler</text>
+
+  <rect class="rl-box" x="632" y="40" width="120" height="68" rx="12"/>
+  <text class="rl-title" x="692" y="70" text-anchor="middle">Component</text>
+  <text class="rl-sub" x="692" y="90" text-anchor="middle">typed .templ</text>
+
+  <rect class="rl-box" x="476" y="176" width="124" height="68" rx="12"/>
+  <text class="rl-title" x="538" y="206" text-anchor="middle">Models</text>
+  <text class="rl-sub" x="538" y="226" text-anchor="middle">GORM · PostgreSQL</text>
+
+  <path class="rl-flow" d="M132 74H160" marker-end="url(#rl-arrow)"/>
+  <path class="rl-flow" d="M288 74H316" marker-end="url(#rl-arrow)"/>
+  <path class="rl-flow" d="M444 74H472" marker-end="url(#rl-arrow)"/>
+  <path class="rl-flow" d="M600 74H628" marker-end="url(#rl-arrow)"/>
+  <path class="rl-flow" d="M538 112V172" marker-start="url(#rl-arrow)" marker-end="url(#rl-arrow)"/>
+  <text class="rl-label" x="548" y="146">query · save</text>
+
+  <path class="rl-back" d="M692 108V288H70V112" marker-end="url(#rl-arrow-back)"/>
+  <text class="rl-label" x="381" y="308" text-anchor="middle">HTML response · security headers added</text>
+</svg>

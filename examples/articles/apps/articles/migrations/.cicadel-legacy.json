@@ -1,0 +1,142 @@
+{
+  "format": 1,
+  "app": "articles",
+  "entries": [
+    {
+      "version": 1,
+      "schema": {
+        "tables": [
+          {
+            "name": "article_users",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "username",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "password_hash",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "created_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "constraint": true,
+                "name": "article_users_username_key",
+                "unique": true,
+                "columns": [
+                  "username"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          },
+          {
+            "name": "articles",
+            "columns": [
+              {
+                "name": "id",
+                "type": "int64",
+                "primary": true,
+                "serial": true,
+                "not_null": true
+              },
+              {
+                "name": "title",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "body",
+                "type": "text",
+                "not_null": true
+              },
+              {
+                "name": "author_id",
+                "type": "int64",
+                "not_null": true
+              },
+              {
+                "name": "created_at",
+                "type": "time",
+                "not_null": true,
+                "default": {
+                  "kind": "expression",
+                  "value": "now()"
+                }
+              }
+            ],
+            "indexes": [
+              {
+                "name": "articles_author_idx",
+                "columns": [
+                  "author_id"
+                ]
+              }
+            ],
+            "foreign_keys": [
+              {
+                "Name": "articles_author_id_fkey",
+                "Column": "author_id",
+                "Table": "article_users",
+                "Reference": "id",
+                "OnDelete": "NO ACTION",
+                "OnUpdate": "NO ACTION"
+              }
+            ]
+          },
+          {
+            "name": "sessions",
+            "columns": [
+              {
+                "name": "token",
+                "type": "text",
+                "primary": true,
+                "not_null": true
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "not_null": true
+              },
+              {
+                "name": "expiry",
+                "type": "time",
+                "not_null": true
+              }
+            ],
+            "indexes": [
+              {
+                "name": "sessions_expiry_idx",
+                "columns": [
+                  "expiry"
+                ]
+              }
+            ],
+            "foreign_keys": []
+          }
+        ]
+      },
+      "reason": "Reviewed original first-party SQL and its PostgreSQL catalog; preserve SQL bytes and existing history.",
+      "file": "00001_initial.sql",
+      "sql_sha256": "25b745bf52adbc65f53750956d13060924b86db41998e184b4eb75b1b6211a64"
+    }
+  ]
+}

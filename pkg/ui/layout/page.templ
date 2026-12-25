@@ -1,0 +1,42 @@
+package layout
+
+import (
+ "github.com/cicadalabsmv/cicadel/pkg/flash"
+ "github.com/cicadalabsmv/cicadel/pkg/htmx"
+ "github.com/cicadalabsmv/cicadel/pkg/ui"
+)
+
+templ page(p Props, s Slots) {
+ <!doctype html>
+ <html lang={ p.language() } dir={ p.direction() }>
+  <head>
+   <meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>{ p.Title }</title>
+   if p.Stylesheet != "" {
+    <link rel="stylesheet" href={ p.Stylesheet }/>
+   }
+   @s.Scripts
+  </head>
+  if p.CSRFToken != "" {
+   <body hx-headers:inherited={ htmx.CSRFHeaders(p.CSRFToken) }>
+    @body(p, s)
+   </body>
+  } else {
+   <body>
+    @body(p, s)
+   </body>
+  }
+ </html>
+}
+
+templ body(p Props, s Slots) {
+ if !s.Header.Empty() {
+  <header>@s.Header</header>
+ }
+ <main>
+  @flash.List.Call(flash.ListProps{Messages: p.Messages}, ui.NoSlots{})
+  @s.Children
+ </main>
+ if !s.Footer.Empty() {
+  <footer>@s.Footer</footer>
+ }
+}

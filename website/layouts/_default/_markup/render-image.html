@@ -1,0 +1,6 @@
+{{- $dest := .Destination -}}
+{{- if and (strings.HasPrefix $dest "diagrams/") (strings.HasSuffix $dest ".svg") -}}
+{{- partial "diagram.html" (dict "name" (strings.TrimSuffix ".svg" (path.Base $dest)) "version" (.Page.Params.version | default "dev") "caption" .Title) -}}
+{{- else -}}
+<img src="{{ $dest | safeURL }}" alt="{{ .Text }}" loading="lazy">
+{{- end -}}

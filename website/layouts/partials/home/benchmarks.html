@@ -1,0 +1,24 @@
+{{ $speed := hugo.Data.benchmarks.speed }}
+{{ $peak := (index $speed 0).rps }}
+{{ $django := index (where $speed "name" "Vanilla Django") 0 }}
+<section class="band performance" id="benchmarks" aria-labelledby="bench-title">
+  <h2 id="bench-title">Cicadel vs. vanilla Django</h2>
+  <p>Peak JSON API throughput on 1 vCPU with PostgreSQL and offset pagination.</p>
+  <table aria-label="Requests per second and p95 latency in milliseconds">
+    <thead><tr><th scope="col">Framework</th><th scope="col">Req/s</th><th scope="col">p95 (ms)</th></tr></thead>
+    <tbody>
+      {{ range $speed }}
+      <tr{{ if eq .name "Cicadel" }} class="highlighted"{{ end }}>
+        <th scope="row">{{ .name }} <span>{{ .config }}</span></th>
+        <td>
+          <span class="bar" aria-hidden="true" style="--size: {{ div (float .rps) $peak }}"></span>
+          {{ if eq .name "Cicadel" }}<strong>{{ printf "%.1f" (div (float .rps) $django.rps) }}×<span class="sr-only"> Django’s throughput, </span></strong>{{ end }}
+          {{ lang.FormatNumber 0 .rps }}
+        </td>
+        <td>{{ printf "%.2f" .p95 }}</td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+  <a href="/en/{{ . }}/howto/benchmarks/#speed-benchmark">Full benchmark methodology →</a>
+</section>

@@ -1,0 +1,75 @@
+name: CI
+on: [push, pull_request, workflow_call]
+permissions:
+  contents: read
+jobs:
+  sqlite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: CGO_ENABLED=0 go test ./pkg/database ./pkg/apptest -run 'SQLite|Parity|MigratedDB'
+      - run: go test -race ./pkg/fixtures ./contrib/formsets ./contrib/migrations -run 'SQLite|Parity'
+      - run: go test -race ./contrib/accounts/accountstest
+      - run: go test ./internal/scaffold -run 'Test((CRUD|Fullstack)AppGeneratedProject|GeneratedAPIResourceConsumer|StartProjectWithGeneratedProject)$' -timeout 10m
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: cicadel
+          POSTGRES_PASSWORD: cicadel
+          POSTGRES_DB: cicadel_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      CICADEL_TEST_DATABASE_URL: postgres://cicadel:cicadel@localhost:5432/cicadel_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Repository hygiene (paths, root layout, Markdown placement)
+        run: go test ./internal/repocheck
+      - run: go mod download
+      - run: go run ./cmd/cicadel ui css install
+      - run: go run ./cmd/cicadel ui check --json
+      - run: go run github.com/cicadalabsmv/cicadel/cmd/cicadel ui check --json
+        working-directory: examples/component-library
+      - run: go test -race ./...
+        working-directory: examples/component-library
+      - run: go vet ./...
+        working-directory: examples/component-library
+      - run: go test ./pkg/uic -run '^$' -fuzz FuzzCompile -fuzztime 5s
+      - run: go test ./pkg/ui -run '^$' -fuzz FuzzTextBoundary -fuzztime 5s
+      - run: go test ./pkg/ui -run '^$' -fuzz FuzzAttributes -fuzztime 5s
+      - run: go run ./cmd/cicadel test --strict --require-integration --report test-results.json -- -race -timeout=10m -coverprofile=coverage.out ./...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            test-results.json
+            coverage.out
+      - run: go vet ./...
+      - run: go test -race ./...
+        working-directory: contrib/migrations
+      - run: go vet ./...
+        working-directory: contrib/migrations
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        working-directory: contrib/migrations
+      - run: go test ./pkg/forms -run '^$' -fuzz FuzzTypedBinding -fuzztime 5s
+      - run: go test ./pkg/urls -run '^$' -fuzz FuzzReverse -fuzztime 5s
+      - run: go test ./pkg/settings -run '^$' -fuzz FuzzSettings -fuzztime 5s
+      - run: go test ./pkg/settings -run '^$' -fuzz FuzzStaticURL -fuzztime 5s
+      - run: go test ./pkg/settings -run '^$' -fuzz FuzzPackageSettings -fuzztime 5s
+      - run: go test ./pkg/apptest -run '^$' -fuzz FuzzClientPath -fuzztime 5s
+      - run: go test ./pkg/signing -run '^$' -fuzz FuzzVerify -fuzztime 5s
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go build ./...

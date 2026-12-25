@@ -1,0 +1,4 @@
+chirps-bench
+*.out
+*.log
+.env

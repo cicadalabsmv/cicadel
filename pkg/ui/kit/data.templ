@@ -1,0 +1,209 @@
+package kit
+
+import (
+	"strconv"
+
+	"github.com/cicadalabsmv/cicadel/pkg/ui"
+)
+
+templ emptyStateBody(p EmptyStateProps, s EmptyStateSlots) {
+	<div class="rounded-card border border-dashed border-border bg-surface-muted/30 px-6 py-12 text-center">
+		if !s.Icon.Empty() {
+			<div class="mx-auto mb-3 flex size-10 items-center justify-center text-ink-muted">@s.Icon</div>
+		}
+		<p class="text-base font-semibold text-ink">{ p.Title }</p>
+		if p.Description != "" {
+			<p class="mx-auto mt-1 max-w-md text-sm text-ink-muted">{ p.Description }</p>
+		}
+		if !s.Actions.Empty() {
+			<div class="mt-5 flex flex-wrap items-center justify-center gap-2">@s.Actions</div>
+		}
+	</div>
+}
+
+templ paginationBody(p PaginationProps, _ ui.NoSlots) {
+	if len(p.Nav.Links) > 0 || p.Nav.Previous != "" || p.Nav.Next != "" {
+		<nav aria-label={ p.Nav.Label } class="flex flex-wrap items-center justify-between gap-3">
+			<ul class="flex flex-wrap items-center gap-1.5">
+				if p.Nav.Previous != "" {
+					<li>
+						<a href={ templ.SafeURL(p.Nav.Previous) } rel="prev" class="inline-flex items-center rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-muted transition-colors"
+							if p.HXTarget != "" { hx-get={ p.Nav.Previous } hx-target={ p.HXTarget } }
+							if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+							if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+						>Previous</a>
+					</li>
+				}
+				for _, link := range p.Nav.Links {
+					if link.Gap {
+						<li aria-hidden="true" class="px-2 py-1.5 text-sm text-ink-muted">…</li>
+					} else if link.Current {
+						<li>
+							<a href={ templ.SafeURL(link.URL) } aria-current="page" class={ paginationPageClass(true) }
+								if p.HXTarget != "" { hx-get={ link.URL } hx-target={ p.HXTarget } }
+								if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+								if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+							>{ strconv.Itoa(link.Number) }</a>
+						</li>
+					} else {
+						<li>
+							<a href={ templ.SafeURL(link.URL) } class={ paginationPageClass(false) }
+								if p.HXTarget != "" { hx-get={ link.URL } hx-target={ p.HXTarget } }
+								if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+								if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+							>{ strconv.Itoa(link.Number) }</a>
+						</li>
+					}
+				}
+				if p.Nav.Next != "" {
+					<li>
+						<a href={ templ.SafeURL(p.Nav.Next) } rel="next" class="inline-flex items-center rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-muted transition-colors"
+							if p.HXTarget != "" { hx-get={ p.Nav.Next } hx-target={ p.HXTarget } }
+							if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+							if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+						>Next</a>
+					</li>
+				}
+			</ul>
+		</nav>
+	}
+}
+
+templ detailListBody(p DetailListProps, _ ui.NoSlots) {
+	if len(p.Items) > 0 {
+		<dl class={ detailListClass(p.Columns) }>
+			for _, item := range p.Items {
+				<div class={ detailItemClass(p.Columns) }>
+					<dt class="text-sm font-medium text-ink-muted">{ item.Label }</dt>
+					<dd class="text-sm text-ink sm:col-span-2">
+						if !item.Content.Empty() {
+							@item.Content
+						} else {
+							{ item.Value }
+						}
+					</dd>
+				</div>
+			}
+		</dl>
+	}
+}
+
+templ cardGridBody(p CardGridProps, s CardGridSlots) {
+	<div
+		if p.ID != "" { id={ p.ID } }
+		class="space-y-4"
+	>
+		if p.Empty || s.Children.Empty() {
+			if !s.Empty.Empty() {
+				@s.Empty
+			} else {
+				@EmptyState.Call(EmptyStateProps{Title: p.EmptyTitle, Description: p.EmptyBody}, EmptyStateSlots{})
+			}
+		} else {
+			<div class={ cardGridClass(p.Columns) }>@s.Children</div>
+			if !s.Pagination.Empty() {
+				<div>@s.Pagination</div>
+			}
+		}
+	</div>
+}
+
+templ dataTableBody(p DataTableProps, s DataTableSlots) {
+	<div
+		if p.ID != "" { id={ p.ID } }
+		class="space-y-4"
+	>
+		if p.Empty || s.Rows.Empty() {
+			if !s.Empty.Empty() {
+				@s.Empty
+			} else {
+				@EmptyState.Call(EmptyStateProps{Title: p.EmptyTitle, Description: p.EmptyBody}, EmptyStateSlots{})
+			}
+		} else {
+			<div class="overflow-x-auto rounded-card border border-border bg-surface shadow-xs">
+				<table class="min-w-full divide-y divide-border text-start text-sm">
+					if p.Caption != "" {
+						<caption class="sr-only">{ p.Caption }</caption>
+					}
+					if len(p.Columns) > 0 {
+						<thead class="bg-surface-muted/70 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+							<tr>
+								for _, col := range p.Columns {
+									if col.Sortable && col.SortURL != "" {
+										if sortAria(col.SortDir) != "" {
+											<th scope="col" aria-sort={ sortAria(col.SortDir) } class="px-4 py-3 text-start">
+												<a href={ col.SortURL } class="inline-flex items-center gap-1 hover:text-ink transition-colors">
+													<span>{ col.Label }</span>
+													<span aria-hidden="true">{ sortIndicator(col.SortDir) }</span>
+												</a>
+											</th>
+										} else {
+											<th scope="col" class="px-4 py-3 text-start">
+												<a href={ col.SortURL } class="inline-flex items-center gap-1 hover:text-ink transition-colors">
+													<span>{ col.Label }</span>
+													<span aria-hidden="true">{ sortIndicator(col.SortDir) }</span>
+												</a>
+											</th>
+										}
+									} else {
+										<th scope="col" class="px-4 py-3 text-start">{ col.Label }</th>
+									}
+								}
+							</tr>
+						</thead>
+					}
+					<tbody class="divide-y divide-border bg-surface text-ink">
+						@s.Rows
+					</tbody>
+				</table>
+			</div>
+			if !s.Pagination.Empty() {
+				<div>@s.Pagination</div>
+			}
+		}
+	</div>
+}
+
+templ searchFilterBarBody(p SearchFilterBarProps, _ ui.NoSlots) {
+	<form method="get" action={ p.Action } role="search" class="flex flex-wrap items-end gap-3 rounded-card border border-border bg-surface p-4 shadow-xs"
+		if p.HXGet != "" { hx-get={ p.HXGet } }
+		if p.HXTarget != "" { hx-target={ p.HXTarget } }
+		if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+		if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+	>
+		<div class="min-w-48 flex-1 space-y-1">
+			<label for={ "kit-search-" + p.SearchName } class="block text-xs font-medium text-ink-muted">{ p.SearchLabel }</label>
+			<input id={ "kit-search-" + p.SearchName } type="search" name={ p.SearchName } value={ p.SearchValue } placeholder={ p.Placeholder } class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+				if p.HXGet != "" { hx-get={ p.HXGet } hx-trigger="input changed delay:250ms, search" hx-include="closest form" }
+				if p.HXTarget != "" { hx-target={ p.HXTarget } }
+				if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+				if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+			/>
+		</div>
+		for _, f := range p.Filters {
+			<div class="space-y-1">
+				<label for={ "kit-filter-" + f.Name } class="block text-xs font-medium text-ink-muted">{ f.Label }</label>
+				<select id={ "kit-filter-" + f.Name } name={ f.Name } class="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+					if p.HXGet != "" { hx-get={ p.HXGet } hx-trigger="change" hx-include="closest form" }
+					if p.HXTarget != "" { hx-target={ p.HXTarget } }
+					if p.HXPushURL != "" { hx-push-url={ p.HXPushURL } }
+					if p.HXSwap != "" { hx-swap={ p.HXSwap } }
+				>
+					<option value="">All</option>
+					for _, c := range f.Choices {
+						<option value={ c.Value } selected?={ c.Value == f.Value }>{ c.Label }</option>
+					}
+				</select>
+			</div>
+		}
+		if p.OrderValue != "" {
+			<input type="hidden" name={ p.OrderName } value={ p.OrderValue }/>
+		}
+		<div class="flex items-center gap-2">
+			<button type="submit" class={ buttonClass("primary", "md") }>{ p.SubmitLabel }</button>
+			if p.ResetHref != "" {
+				<a href={ p.ResetHref } class={ buttonClass("ghost", "md") }>{ p.ResetLabel }</a>
+			}
+		</div>
+	</form>
+}

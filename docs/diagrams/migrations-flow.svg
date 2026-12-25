@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" role="img" aria-labelledby="mf-title mf-desc">
+  <title id="mf-title">How Cicadel migrations flow from models to PostgreSQL</title>
+  <desc id="mf-desc">Models registered in models.go go to makemigrations, which writes a reviewable SQL file into the app's migrations directory. The SQL file records the model state that the next makemigrations compares against. You commit the file and build it into the application. migrate applies it to PostgreSQL and records each applied version and checksum in the history tables.</desc>
+  <style>
+    .mf-box { fill: var(--diagram-box, #0d160b); stroke: var(--diagram-line, #2b3f24); stroke-width: 1.5; }
+    .mf-hot { fill: var(--diagram-hot, #112410); stroke: var(--accent, #7dff3a); stroke-width: 2; }
+    .mf-title { fill: var(--diagram-text, #ecf8e6); font: 600 13.5px var(--font-sans, ui-sans-serif, system-ui, sans-serif); }
+    .mf-sub { fill: var(--diagram-muted, #93a98b); font: 10.5px var(--font-mono, ui-monospace, monospace); }
+    .mf-flow { stroke: var(--accent, #7dff3a); stroke-width: 2; fill: none; }
+    .mf-back { stroke: var(--diagram-muted, #93a98b); stroke-width: 1.5; fill: none; stroke-dasharray: 5 5; }
+    .mf-head { fill: var(--accent, #7dff3a); }
+    .mf-head-back { fill: var(--diagram-muted, #93a98b); }
+    .mf-label { fill: var(--diagram-muted, #93a98b); font: 12px var(--font-sans, ui-sans-serif, system-ui, sans-serif); }
+  </style>
+  <defs>
+    <marker id="mf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="mf-head" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="mf-arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="mf-head-back" d="M0 0 10 5 0 10z"/></marker>
+  </defs>
+  <rect class="mf-box" x="8" y="40" width="124" height="68" rx="12"/>
+  <text class="mf-title" x="70" y="70" text-anchor="middle">models.go</text>
+  <text class="mf-sub" x="70" y="90" text-anchor="middle">Models()</text>
+
+  <rect class="mf-box" x="164" y="40" width="124" height="68" rx="12"/>
+  <text class="mf-title" x="226" y="70" text-anchor="middle">makemigrations</text>
+  <text class="mf-sub" x="226" y="90" text-anchor="middle">offline</text>
+
+  <rect class="mf-hot" x="320" y="40" width="124" height="68" rx="12"/>
+  <text class="mf-title" x="382" y="70" text-anchor="middle">SQL file</text>
+  <text class="mf-sub" x="382" y="90" text-anchor="middle">00001_initial.sql</text>
+
+  <rect class="mf-box" x="476" y="40" width="124" height="68" rx="12"/>
+  <text class="mf-title" x="538" y="70" text-anchor="middle">migrate</text>
+  <text class="mf-sub" x="538" y="90" text-anchor="middle">plan · apply</text>
+
+  <rect class="mf-box" x="632" y="40" width="120" height="68" rx="12"/>
+  <text class="mf-title" x="692" y="70" text-anchor="middle">PostgreSQL</text>
+  <text class="mf-sub" x="692" y="90" text-anchor="middle">schema</text>
+
+  <rect class="mf-box" x="612" y="176" width="140" height="68" rx="12"/>
+  <text class="mf-title" x="682" y="206" text-anchor="middle">History</text>
+  <text class="mf-sub" x="682" y="226" text-anchor="middle">versions · checksums</text>
+
+  <path class="mf-flow" d="M132 74H160" marker-end="url(#mf-arrow)"/>
+  <path class="mf-flow" d="M288 74H316" marker-end="url(#mf-arrow)"/>
+  <path class="mf-flow" d="M444 74H472" marker-end="url(#mf-arrow)"/>
+  <path class="mf-flow" d="M600 74H628" marker-end="url(#mf-arrow)"/>
+  <path class="mf-flow" d="M692 108V172" marker-end="url(#mf-arrow)"/>
+  <text class="mf-label" x="702" y="146">recorded</text>
+
+  <text class="mf-label" x="382" y="130" text-anchor="middle">review · commit · build</text>
+  <path class="mf-back" d="M382 140V200H226V112" marker-end="url(#mf-arrow-back)"/>
+  <text class="mf-label" x="304" y="222" text-anchor="middle">recorded model state feeds the next run</text>
+</svg>

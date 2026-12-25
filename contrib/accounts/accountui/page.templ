@@ -1,0 +1,95 @@
+package accountui
+
+templ page(p Props, s Slots) {
+ <!doctype html>
+ <html lang="en">
+  <head>
+   <meta charset="utf-8"/>
+   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+   <meta name="color-scheme" content="dark"/>
+   <title>{ p.Title } · { p.Brand }</title>
+   <link rel="stylesheet" href={ p.Stylesheet }/>
+  </head>
+  <body class="account-body">
+   <div class="account-shell">
+    <aside class="account-art" aria-hidden="true">
+     <div class="light-column"></div>
+     <div class="light-haze"></div>
+     <div class="light-grid"></div>
+     <div class="art-marker"><span class="status-dot"></span><span>{ p.Brand }</span></div>
+    </aside>
+    <main class="account-main">
+     <a class="brand-link" href="/">{ p.Brand }<span class="brand-mark" aria-hidden="true">↗</span></a>
+     <section class="account-card" aria-labelledby="account-title">
+      <div class="section-mark" aria-hidden="true"></div>
+      <h1 id="account-title">{ p.Title }</h1>
+      if p.Username != "" {
+       <p class="account-user">{ p.Username }</p>
+      }
+      if p.Error != "" {
+       <p class="form-error" role="alert">{ p.Error }</p>
+      }
+      if p.Notice != "" {
+       <p class="form-notice" role="status">{ p.Notice }</p>
+      }
+      if p.Action != "" {
+       <form method="post" action={ p.Action } class="account-form">
+        <input type="hidden" name="csrf_token" value={ p.CSRF }/>
+        for _, field := range p.Fields {
+         if field.Type == "hidden" {
+          <input type="hidden" name={ field.Name } value={ field.Value }/>
+         } else {
+          <div class="form-field">
+           <label for={ field.Name }>{ field.Label }</label>
+           <input id={ field.Name } name={ field.Name } type={ field.Type } value={ field.Value } autocomplete={ field.Autocomplete } required?={ field.Required } aria-invalid={ invalidState(field.Error) } aria-describedby={ field.Name+"-hint "+field.Name+"-error" }/>
+           <p class="field-hint" id={ field.Name+"-hint" }>{ field.Hint }</p>
+           if field.Error != "" {
+            <p class="form-error" id={ field.Name+"-error" }>{ field.Error }</p>
+           }
+          </div>
+         }
+        }
+        <button type="submit" class="submit-button">{ p.Submit }<span aria-hidden="true">↗</span></button>
+       </form>
+      }
+      if len(p.Actions) != 0 {
+       <div class="account-actions">
+        for _, action := range p.Actions {
+         <form method="post" action={ action.URL } class="action-form">
+          <input type="hidden" name="csrf_token" value={ p.CSRF }/>
+          for _, field := range action.Fields {
+           <input type="hidden" name={ field.Name } value={ field.Value }/>
+          }
+          <button type="submit" class="action-button">{ action.Label }</button>
+         </form>
+        }
+       </div>
+      }
+      if len(p.Details) != 0 {
+       <ul class="account-details">
+        for _, detail := range p.Details {
+         <li>{ detail }</li>
+        }
+       </ul>
+      }
+      if p.RevokeAction != "" {
+       <form method="post" action={ p.RevokeAction } class="account-links">
+        <input type="hidden" name="csrf_token" value={ p.CSRF }/>
+        <button type="submit" class="secondary-button">Sign out all sessions</button>
+       </form>
+      }
+      @s.Children
+      if len(p.Links) != 0 {
+       <nav class="account-links" aria-label="Account">
+        for _, link := range p.Links {
+         <a href={ link.URL }>{ link.Label }<span aria-hidden="true">↗</span></a>
+        }
+       </nav>
+      }
+     </section>
+     <footer class="account-footer">{ p.Brand }<span>Account access</span></footer>
+    </main>
+   </div>
+  </body>
+ </html>
+}

@@ -1,0 +1,57 @@
+package errorpages
+
+import "strconv"
+import "github.com/cicadalabsmv/cicadel/internal/diagnostics"
+
+templ debugFrames(frames []diagnostics.Frame) {
+	for i, f := range frames {
+		if f.Excerpt != "" {
+			<details open?={ i == 0 }>
+				<summary><code>{ f.File }:{ strconv.Itoa(f.Line) }</code> · { f.Function }</summary>
+				<pre>{ f.Excerpt }</pre>
+			</details>
+		} else {
+			<p><code>{ f.File }:{ strconv.Itoa(f.Line) }</code> · { f.Function }</p>
+		}
+	}
+}
+
+templ debugDocument(d debugInfo) {
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ d.Code() } · Cicadel debug</title>
+		</head>
+		<body>
+			<main>
+				<h1>{ d.Code() } · { d.Title }</h1>
+				<pre>{ d.Message }</pre>
+				<p><code>{ d.Request }</code></p>
+				if d.RequestID != "" {
+					<p>Request ID <code>{ d.RequestID }</code></p>
+				}
+				if d.SQL != nil {
+					<h2>SQL</h2>
+					<p>{ d.summary() }</p>
+				}
+				if len(d.App) > 0 {
+					<h2>Application frames</h2>
+					@debugFrames(d.App)
+				}
+				if len(d.Framework) > 0 {
+					<details>
+						<summary>Framework and standard library</summary>
+						@debugFrames(d.Framework)
+					</details>
+				}
+				<details>
+					<summary>Request headers and query parameters</summary>
+					<pre>{ d.Headers }</pre>
+					<pre>{ d.Query }</pre>
+				</details>
+			</main>
+		</body>
+	</html>
+}

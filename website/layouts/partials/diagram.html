@@ -1,0 +1,7 @@
+{{- $svg := resources.Get (printf "diagrams/%s/%s.svg" .version .name) -}}
+{{- if not $svg }}{{ $svg = resources.Get (printf "diagrams/dev/%s.svg" .name) }}{{ end -}}
+{{- with $svg -}}
+<figure class="diagram">{{ .Content | safeHTML }}{{ with $.caption }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
+{{- else -}}
+{{- errorf "diagram %q not found" .name -}}
+{{- end -}}
