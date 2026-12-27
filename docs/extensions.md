@@ -491,7 +491,7 @@ released with the framework at the same version, so projects without S3 do not
 download minio-go. Add it at your framework version:
 
 ```sh
-go get github.com/cicadalabsmv/cicadel/contrib/s3@v0.1.0
+go get github.com/cicadalabsmv/cicadel/contrib/s3@v0.1.1
 ```
 
 ```go

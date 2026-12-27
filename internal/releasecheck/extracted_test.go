@@ -24,7 +24,7 @@ import (
 
 // legacyVersion simulates the last release before extraction: its root module
 // still contains every extracted package.
-const legacyVersion = "v0.2.99"
+const legacyVersion = "v0.0.99"
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -341,6 +341,7 @@ func newConsumer(t *testing.T, proxy, modCache, name string, files map[string]st
 	// the public proxy.
 	fallback := "file://" + filepath.ToSlash(filepath.Join(strings.TrimSpace(string(cache)), "cache", "download"))
 	values := map[string]string{
+		"GOENV":       "off",
 		"GOWORK":      "off",
 		"GOFLAGS":     "-modcacherw -trimpath",
 		"GOPROXY":     "file://" + filepath.ToSlash(proxy) + "," + fallback + ",https://proxy.golang.org",

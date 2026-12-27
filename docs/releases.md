@@ -1,6 +1,6 @@
 # Releases and stability
 
-The current release is **v0.1.0**. This page covers what a release contains, what
+The current release is **v0.1.1**. This page covers what a release contains, what
 stays stable, how versions are chosen, and how to install, upgrade, and cut a
 release.
 
@@ -133,7 +133,7 @@ All of these must hold:
 ## Install a release
 
 ```sh
-go run github.com/cicadalabsmv/cicadel/cmd/cicadel@v0.1.0 startproject myapp example.com/myapp
+go run github.com/cicadalabsmv/cicadel/cmd/cicadel@v0.1.1 startproject myapp example.com/myapp
 ```
 
 The generated `go.mod` pins the framework and `contrib/` modules at the CLI's
@@ -158,7 +158,7 @@ Move the root module and required `contrib/` modules to the new version
 together:
 
 ```sh
-v=v0.1.0
+v=v0.1.1
 go get github.com/cicadalabsmv/cicadel@$v \
   github.com/cicadalabsmv/cicadel/contrib/accounts@$v \
   github.com/cicadalabsmv/cicadel/contrib/formsets@$v \

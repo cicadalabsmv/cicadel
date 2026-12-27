@@ -5,6 +5,12 @@ All notable changes to Cicadel are documented in this file.
 Releases follow [semantic versioning](https://semver.org/) and the
 [stability guarantee](docs/releases.md#stability-guarantee).
 
+## v0.1.1 — 2026-12-27
+
+- **Authentication by default (#115):** Added `(*accounts.Browser).LoginRequiredMiddleware`, `urls.LoginNotRequired` / `urls.LoginNotRequiredRoutes`, `(*urls.Router).Match`, and `login_not_required` in `manage.go routes` / `describe --json`; enabled `LoginRequiredMiddleware` by default in `cicadel startproject` with one-line disable support, explicit opt-outs on anonymous `contrib/accounts` endpoints, idempotent `Browser.Middleware`, and preserved `pkg/api` / static asset / 404 behavior.
+- **Built-in UI design guidelines:** Added proactive, component-first `DESIGN.md` scaffolded into every new project by `cicadel startproject`, embedded offline at `docs/design.md` (`cicadel docs design`), and referenced across starter `AGENTS.md`, `README.md`, and agent skills.
+- **Documentation & website:** Refreshed `README.md` for the public release and redesigned the `cicadel.dev` landing page following `docs/design.md`.
+
 ## v0.1.0 — 2026-12-26
 
 Initial public release of Cicadel: a Go web framework with Django-familiar
