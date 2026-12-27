@@ -43,6 +43,8 @@ func TestGeneratedAgentGuidesAndOfflineDocs(t *testing.T) {
 		"go run manage.go migrate",
 		"go run manage.go check",
 		"go test -race ./...",
+		"DESIGN.md",
+		"go tool cicadel docs design",
 		"go tool cicadel docs codegen",
 		"go tool cicadel docs",
 		"go list -m -f '{{.Dir}}' github.com/cicadalabsmv/cicadel",
@@ -62,6 +64,41 @@ func TestGeneratedAgentGuidesAndOfflineDocs(t *testing.T) {
 	}
 	if !strings.Contains(string(claudeBytes), "@AGENTS.md") {
 		t.Errorf("generated CLAUDE.md must point to @AGENTS.md; got %q", string(claudeBytes))
+	}
+
+	designBytes, err := os.ReadFile(filepath.Join(dest, "DESIGN.md"))
+	if err != nil {
+		t.Fatalf("read DESIGN.md: %v", err)
+	}
+	design := string(designBytes)
+	for _, want := range []string{
+		"# UI design guide (example.com/agentapp)",
+		"## 1. Start every screen with the task",
+		"## 2. Make status indicators earn their space",
+		"## 3. Write copy in the user's vocabulary",
+		"## 4. Choose a layout that fits the task",
+		"## 5. Give the product a recognizable visual voice",
+		"## 6. Forms, feedback, motion, input, and resilience",
+		"## 7. Build a design system around Cicadel's components",
+		"## 8. Pre-ship design review",
+		"pkg/ui/kit",
+		"ui.Definition[Props, Slots]",
+		"App.Components",
+		"App.ComponentOverrides",
+		"go tool cicadel ui list --json",
+		"project/styles/input.css",
+		"go tool cicadel ui build",
+		"go tool cicadel ui check --json",
+		"go tool cicadel dev check-page",
+	} {
+		if !strings.Contains(design, want) {
+			t.Errorf("generated DESIGN.md missing %q", want)
+		}
+	}
+	for _, avoid := range []string{"deslop", "first commit", "day one"} {
+		if strings.Contains(strings.ToLower(design), avoid) {
+			t.Errorf("generated DESIGN.md should stay timeless/proactive without %q", avoid)
+		}
 	}
 
 	root, err := filepath.Abs("../..")
@@ -109,6 +146,18 @@ func TestGeneratedAgentGuidesAndOfflineDocs(t *testing.T) {
 	}
 	if topicRes.Slug != "skills/cicadel-workflow" || !strings.Contains(topicRes.Content, "Cicadel application delivery workflow") {
 		t.Fatalf("unexpected topic payload: %+v", topicRes)
+	}
+
+	designTopicOut := run("tool", "cicadel", "docs", "design", "--json")
+	var designTopicRes docscli.TopicResult
+	if err := json.Unmarshal(designTopicOut, &designTopicRes); err != nil {
+		t.Fatalf("decode docs design: %v\n%s", err, designTopicOut)
+	}
+	if designTopicRes.Slug != "design" || designTopicRes.Path != "docs/design.md" || !strings.Contains(designTopicRes.Content, "# UI design guide") {
+		t.Fatalf("unexpected design topic payload: %+v", designTopicRes)
+	}
+	if strings.Contains(strings.ToLower(designTopicRes.Content), "deslop") {
+		t.Fatalf("docs/design.md must use proactive framing without %q", "deslop")
 	}
 
 	searchOut := run("tool", "cicadel", "docs", "--search", "optimistic locking", "--json")

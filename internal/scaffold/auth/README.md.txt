@@ -101,7 +101,8 @@ Install the pinned CSS compiler once with `go tool cicadel ui css install`. Afte
 editing components or styles run `go tool cicadel ui build` and
 `go tool cicadel ui check --json`. Commit authored and generated files together.
 Use `go test -race ./...`, `go run manage.go check`, and `go build -o bin/server .`.
-Read TESTING.md before adding database integration tests.
+Read DESIGN.md before building pages or components, and read TESTING.md before
+adding database integration tests.
 
 Accounts and formsets are core defaults composed through separately versioned modules,
 released together with the framework at one version. go.mod pins all five modules;

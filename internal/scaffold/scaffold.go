@@ -408,7 +408,7 @@ func TestHome(t *testing.T){t.Parallel();routes,err:=RootURLs();if err!=nil{t.Fa
 			return err
 		}
 		files["README.md"] = string(data)
-		for _, doc := range []string{"AGENTS.md", "CLAUDE.md"} {
+		for _, doc := range []string{"AGENTS.md", "CLAUDE.md", "DESIGN.md"} {
 			docData, err := authStarter.ReadFile("auth/" + doc + ".txt")
 			if err != nil {
 				return err

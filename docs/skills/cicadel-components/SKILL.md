@@ -14,7 +14,10 @@ Read repository instructions and inspect `go.mod`, existing `.templ` files and t
 props/slots definitions. Locate the selected framework with
 `go list -m -f '{{.Dir}}' github.com/cicadalabsmv/cicadel` when working in an app. Its
 `docs/component-ui.md` is the precise contract; `docs/component-authoring.md` is the
-runnable React-style walkthrough; `docs/tailwind.md` covers CSS setup and packages.
+runnable React-style walkthrough; `docs/tailwind.md` covers CSS setup and packages;
+and `DESIGN.md` (project root) / `docs/design.md` (`go tool cicadel docs design`)
+defines the proactive UI design standards (first-screen task focus, honest status
+signals, concrete copy, layout-by-task, visual restraint, and accessibility).
 Use those versioned docs when available rather than inventing APIs from React or
 upstream templ. For focused composition/defaults/attributes/forms/override patterns,
 read [references/patterns.md](references/patterns.md). This skill can be copied out
@@ -40,9 +43,10 @@ of the repository; its reference is self-contained.
   for control flow, `class`/`for` HTML attributes, and `required?={ bool }` for
   booleans. Put control-flow bodies on separate lines. In .templ avoid JSX, `.map`,
   React `key`, `{ children... }`, `className`, `onClick`, or `dangerouslySetInnerHTML`.
-- Avoid decorative uppercase eyebrow or kicker subtext lines above headings
-  (e.g., `— SECTION LABEL` above an `<h1>`/`<h2>`/`<h3>`). Let the heading and
-  main content carry the hierarchy directly.
+- Follow `DESIGN.md` / `docs/design.md` from the first commit: lead with the user's
+  task, omit decorative uppercase eyebrow or kicker subtext lines above headings
+  (e.g., `— SECTION LABEL` above an `<h1>`/`<h2>`/`<h3>`), make status badges earn
+  their space, and write concrete domain copy.
 
 ## Author TSX when requested
 

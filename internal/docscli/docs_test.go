@@ -52,7 +52,7 @@ func TestListTopicsCheckoutAndEmbedded(t *testing.T) {
 	}
 
 	required := []string{
-		"tutorial", "api", "migrations", "component-ui", "authentication",
+		"tutorial", "api", "migrations", "component-ui", "design", "authentication",
 		"api-framework", "testing", "extensions", "reference/forms",
 		"skills/cicadel-workflow", "skills/cicadel-components", "skills/cicadel-installables",
 	}
@@ -81,6 +81,8 @@ func TestGetTopicAndAliases(t *testing.T) {
 	}{
 		{"tutorial", "tutorial", "docs/tutorial.md", "# Your first application"},
 		{"docs/tutorial.md", "tutorial", "docs/tutorial.md", "# Your first application"},
+		{"design", "design", "docs/design.md", "# UI design guide"},
+		{"docs/design.md", "design", "docs/design.md", "# UI design guide"},
 		{"cicadel-workflow", "skills/cicadel-workflow", "skills/cicadel-workflow/SKILL.md", "# Cicadel application delivery workflow"},
 		{"skills/cicadel-workflow", "skills/cicadel-workflow", "skills/cicadel-workflow/SKILL.md", "# Cicadel application delivery workflow"},
 		{"forms", "reference/forms", "docs/reference/forms.md", "# Forms reference"},

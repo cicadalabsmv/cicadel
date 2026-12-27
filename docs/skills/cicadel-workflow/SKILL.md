@@ -10,7 +10,7 @@ Deliver working Go, `.templ`, Tailwind CSS, recorded migrations, and passing `ap
 
 ## 1. Inspect the project and pinned docs first
 
-Read `AGENTS.md`, `go.mod`, and the concise codegen cookbook (`docs/codegen-cookbook.md`, via `go tool cicadel docs codegen`) to confirm the pinned Cicadel version and canonical APIs. Never guess APIs or rely on stale web memory—inspect the running project and offline framework docs directly:
+Read `AGENTS.md`, `DESIGN.md`, `go.mod`, and the concise codegen cookbook (`docs/codegen-cookbook.md`, via `go tool cicadel docs codegen`) to confirm the pinned Cicadel version, UI standards, and canonical APIs. Never guess APIs or rely on stale web memory—inspect the running project and offline framework docs directly:
 
 ```sh
 go tool cicadel docs codegen
@@ -67,7 +67,7 @@ go tool cicadel generate page <app>:<Name> --shell app --route /<app>/<path> --j
 
 ## 5. Build typed `.templ` and Tailwind v4 UI
 
-Follow `docs/skills/cicadel-components/SKILL.md` for component contracts and Tailwind v4 rules:
+Follow `DESIGN.md` (`docs/design.md`, via `go tool cicadel docs design`) for proactive UI design standards and `docs/skills/cicadel-components/SKILL.md` for component contracts and Tailwind v4 rules:
 
 - Prefer `pkg/ui/kit` components (`AppShell`, `PageHeader`, `Card`, `DataTable`, `Badge`, `Button`, `FormCard`, `EmptyState`, etc.) and Tailwind v4 `@theme` tokens over raw unstyled HTML. Avoid decorative uppercase eyebrow/kicker subtext above headings.
 - Define reusable components as `ui.Definition[Props, Slots]` with `.templ` bodies, explicit `Children`/named `ui.Content` slots, and zero ambient state.
