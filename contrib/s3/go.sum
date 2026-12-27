@@ -45,8 +45,8 @@ github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UF
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/cevatbarisyilmaz/ara v0.0.4 h1:SGH10hXpBJhhTlObuZzTuFn1rrdmjQImITXnZVPSodc=
 github.com/cevatbarisyilmaz/ara v0.0.4/go.mod h1:BfFOxnUd6Mj6xmcvRxHN3Sr21Z1T3U2MYkYOmoQe4Ts=
-github.com/cicadalabsmv/cicadel v0.1.0 h1:GL+6YmpffNkOMf0vIesZt0giXH9DfxbHMijWgFPq14I=
-github.com/cicadalabsmv/cicadel v0.1.0/go.mod h1:toVQ5uvIa+jzeS6q2cUyk1MZ9rRPWMeIkGiTlRnkygU=
+github.com/cicadalabsmv/cicadel v0.1.1 h1:KLNK6zpeq05d15OQHKE6FiI8L8+Br41CQe2VUUpyP8A=
+github.com/cicadalabsmv/cicadel v0.1.1/go.mod h1:hsxN25fuvYFfzMXzLUx66Ca+7ZZ8991/MihRc/iX7zw=
 github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.0 h1:cGZBiuVpZA4dtgL16YbPQGYlADWz+AUYbkq3/FWYjM8=
 github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.0/go.mod h1:TvQ2FyROaPWRBMgr7iHIUs3XzJtLlTF+QekW5w8S8H4=
 github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.0 h1:X1VFT/OjzG63o1EqTXY8UA1S0d0I0Haqfd1USka/z4Y=

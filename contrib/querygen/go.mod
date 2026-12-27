@@ -3,7 +3,7 @@ module github.com/cicadalabsmv/cicadel/contrib/querygen
 go 1.26.12
 
 require (
-	github.com/cicadalabsmv/cicadel v0.1.0
+	github.com/cicadalabsmv/cicadel v0.1.1
 	golang.org/x/mod v0.42.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gen v0.3.29

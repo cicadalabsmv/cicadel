@@ -17,8 +17,8 @@ github.com/bsm/gomega v1.27.10/go.mod h1:JyEr/xRbxbtgWNi8tIEVPUYZ5Dzef52k01W3YH0
 github.com/cespare/xxhash/v2 v2.2.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/cicadalabsmv/cicadel v0.1.0 h1:GL+6YmpffNkOMf0vIesZt0giXH9DfxbHMijWgFPq14I=
-github.com/cicadalabsmv/cicadel v0.1.0/go.mod h1:toVQ5uvIa+jzeS6q2cUyk1MZ9rRPWMeIkGiTlRnkygU=
+github.com/cicadalabsmv/cicadel v0.1.1 h1:KLNK6zpeq05d15OQHKE6FiI8L8+Br41CQe2VUUpyP8A=
+github.com/cicadalabsmv/cicadel v0.1.1/go.mod h1:hsxN25fuvYFfzMXzLUx66Ca+7ZZ8991/MihRc/iX7zw=
 github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.0 h1:cGZBiuVpZA4dtgL16YbPQGYlADWz+AUYbkq3/FWYjM8=
 github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.0/go.mod h1:TvQ2FyROaPWRBMgr7iHIUs3XzJtLlTF+QekW5w8S8H4=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

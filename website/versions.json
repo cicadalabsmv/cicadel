@@ -1,1 +1,10 @@
-[{"name": "dev", "ref": null}]
+[
+  {
+    "name": "dev",
+    "ref": null
+  },
+  {
+    "name": "0.1.1",
+    "ref": "bb2ff233e5d0a9dd37cb7103994182f085ab154e"
+  }
+]

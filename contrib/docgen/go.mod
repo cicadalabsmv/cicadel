@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/chromedp/cdproto v0.160.1
 	github.com/chromedp/chromedp v0.23.1
-	github.com/cicadalabsmv/cicadel v0.1.0
+	github.com/cicadalabsmv/cicadel v0.1.1
 	github.com/xuri/excelize/v2 v2.11.1
 )
 

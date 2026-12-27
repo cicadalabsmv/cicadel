@@ -10,8 +10,8 @@ github.com/chromedp/cdproto v0.160.1 h1:70dLyj3MfhJG6CzwUSdbSszo0QdXpr5bYM/q+w78
 github.com/chromedp/cdproto v0.160.1/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
 github.com/chromedp/chromedp v0.23.1 h1:CbK1Knbhe9H/m/KT3qfmuSG1c6ErR8ZjmmpHb4Fadz8=
 github.com/chromedp/chromedp v0.23.1/go.mod h1:cz9BPo2oR1YBCu7e+KTdO+7uMvTTuEYh11fErlxdCuQ=
-github.com/cicadalabsmv/cicadel v0.1.0 h1:GL+6YmpffNkOMf0vIesZt0giXH9DfxbHMijWgFPq14I=
-github.com/cicadalabsmv/cicadel v0.1.0/go.mod h1:toVQ5uvIa+jzeS6q2cUyk1MZ9rRPWMeIkGiTlRnkygU=
+github.com/cicadalabsmv/cicadel v0.1.1 h1:KLNK6zpeq05d15OQHKE6FiI8L8+Br41CQe2VUUpyP8A=
+github.com/cicadalabsmv/cicadel v0.1.1/go.mod h1:hsxN25fuvYFfzMXzLUx66Ca+7ZZ8991/MihRc/iX7zw=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 h1:XGPtjxqp0FS8jj1Z7QGcSOSgyq1fUPjNyJXvi3KfI4A=

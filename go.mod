@@ -58,9 +58,9 @@ require (
 )
 
 require (
-	github.com/cicadalabsmv/cicadel/contrib/accounts v0.1.1-0.20261227182822-cc3aecbb3a0f
-	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.0
-	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.0
+	github.com/cicadalabsmv/cicadel/contrib/accounts v0.1.1
+	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.1
+	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.1
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
