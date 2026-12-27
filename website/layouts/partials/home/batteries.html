@@ -2,21 +2,21 @@
   <h2 id="stack-title">Built into Cicadel</h2>
   <div class="features">
     <article>
-      <h3><a href="/en/{{ . }}/topics/extensions/#jobs">Transactional background tasks &amp; queues ↗</a></h3>
-      <p>River stores jobs in PostgreSQL alongside your data. Save an order and queue its receipt in one transaction. Workers see the job only after commit. No separate broker required.</p>
+      <h3><a href="/en/{{ . }}/topics/migrations/">App structure &amp; recorded migrations <span class="arrow" aria-hidden="true">↗</span></a></h3>
+      <p>Organize features into reusable apps with their own models, views, and routes. You query with GORM at runtime and manage schema changes through reviewable SQL files via <code>contrib/migrations</code>.</p>
     </article>
     <article>
-      <h3><a href="/en/{{ . }}/topics/component-ui/">Reactive UI built in ↗</a></h3>
-      <p>Compose typed <code>.templ</code> or server TSX components with Tailwind v4 and <code>ui/kit</code>. Swap fragments with <a href="/en/{{ . }}/howto/htmx/">htmx</a>, stream Server-Sent Events (SSE) or opt into React islands with <code>"use client"</code>.</p>
+      <h3><a href="/en/{{ . }}/topics/extensions/#jobs">Transactional PostgreSQL jobs &amp; queues <span class="arrow" aria-hidden="true">↗</span></a></h3>
+      <p>Built-in River queues store jobs in PostgreSQL alongside your tables so writes and enqueues commit atomically. Workers run in the same binary with no Redis or Celery broker to operate.</p>
     </article>
     <article>
-      <h3><a href="/en/{{ . }}/topics/migrations/">Django’s structure &amp; recorded migrations ↗</a></h3>
-      <p>Split a project into reusable apps with their own models, views and routes. Define GORM models in Go, then review and commit the SQL for each schema change.</p>
+      <h3><a href="/en/{{ . }}/topics/component-ui/">Component-based, reactive UI <span class="arrow" aria-hidden="true">↗</span></a></h3>
+      <p>Compose typed <code>.templ</code> or server TSX components with Tailwind v4, <code>pkg/ui/kit</code>, and <a href="/en/{{ . }}/howto/design/">built-in UI design guidelines</a>. Swap fragments with <a href="/en/{{ . }}/howto/htmx/">htmx</a>, stream SSE, or add React islands with <code>"use client"</code>.</p>
     </article>
     <article>
-      <h3><a href="/en/{{ . }}/ref/api/">Accounts, <code>/admin/</code> &amp; JSON APIs ↗</a></h3>
-      <p>Use built-in <a href="/en/{{ . }}/topics/authentication/">authentication</a>, sessions and CSRF protection. Give staff an admin site, generate OpenAPI schemas and test access rules with <a href="/en/{{ . }}/topics/testing/"><code>apptest</code></a>.</p>
+      <h3><a href="/en/{{ . }}/ref/api/">Auth by default, built-in admin &amp; APIs <span class="arrow" aria-hidden="true">↗</span></a></h3>
+      <p>Routes require sign-in by default through <a href="/en/{{ . }}/topics/authentication/"><code>LoginRequiredMiddleware</code></a>, and public routes opt out explicitly with <code>urls.LoginNotRequired</code>. Argon2id passwords, OIDC, CSRF protection, a built-in admin, typed JSON APIs, and <a href="/en/{{ . }}/topics/testing/"><code>apptest</code></a> are all included.</p>
     </article>
   </div>
-  <p>Cicadel supports PostgreSQL and pure-Go SQLite. River queues require PostgreSQL. For GIS applications, Django offers GeoDjango.</p>
+  <p class="scope-note">PostgreSQL and pure-Go SQLite share the same portable application APIs. River queues and full-text <code>pgsearch</code> require PostgreSQL.</p>
 </section>

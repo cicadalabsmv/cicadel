@@ -63,16 +63,16 @@ func createTask(ctx context.Context, db *gorm.DB, title string) error {
 }` }}
 {{ $steps := slice
   (dict "id" "structure" "name" "Structure & migrations" "file" "apps/tasks/models.go" "lang" "go" "code" $model)
-  (dict "id" "jobs" "name" "Background tasks" "file" "apps/tasks/jobs.go" "lang" "go" "code" $job)
+  (dict "id" "jobs" "name" "Background jobs" "file" "apps/tasks/jobs.go" "lang" "go" "code" $job)
   (dict "id" "ui" "name" "Reactive UI" "file" "components_task_card.templ" "lang" "go" "code" $component)
   (dict "id" "testing" "name" "Built-in testing" "file" "apps/tasks/app_test.go" "lang" "go" "code" $test) }}
 <section class="band" id="quickstart" aria-labelledby="notes-title">
   <div class="section-head">
-    <h2 id="notes-title">Build a task tracker in Go</h2>
-    <a href="/en/{{ . }}/intro/tutorial/">Full tutorial →</a>
+    <h2 id="notes-title">How a Cicadel app works</h2>
+    <a class="section-link" href="/en/{{ . }}/intro/tutorial/">Read the tutorial <span aria-hidden="true">→</span></a>
   </div>
   <div class="showcase">
-    <div class="steps" role="tablist" aria-label="Task tracker examples">
+    <div class="steps" role="tablist" aria-label="Cicadel application layers">
       {{ range $i, $step := $steps }}
       <button type="button" id="tab-{{ .id }}" role="tab" aria-controls="step-{{ .id }}" aria-selected="{{ eq $i 0 }}" tabindex="{{ cond (eq $i 0) 0 -1 }}"><span aria-hidden="true">0{{ add 1 $i }}</span>{{ .name }}</button>
       {{ end }}
@@ -83,26 +83,26 @@ func createTask(ctx context.Context, db *gorm.DB, title string) error {
       {{ if eq .id "structure" }}
         {{ partial "home/code.html" (dict "file" "migrations/00001_initial.sql" "lang" "sql" "code" $migration) }}
         <div class="caption">
-          <p>Keep models, views and migrations together in the tasks app. Review the PostgreSQL schema change before you apply it.</p>
-          <a href="/en/{{ $version }}/topics/migrations/">Recorded migrations →</a>
+          <p>Models, views, and SQL migrations live together in one reusable app. Schema changes are tracked as reviewable SQL files and work across both PostgreSQL and SQLite.</p>
+          <a href="/en/{{ $version }}/topics/migrations/">Recorded migrations <span aria-hidden="true">→</span></a>
         </div>
       {{ else }}
       <div class="output">
         {{ if eq .id "jobs" }}
-          <h3>Save the task and queue a notification</h3>
-          <p>Both writes use the same PostgreSQL transaction. If either fails, both roll back.</p>
-          <p>Register a River worker for <code>Notify</code> in <code>App.Jobs</code>. It can pick up the job as soon as the transaction commits, without Redis or Celery.</p>
-          <a href="/en/{{ $version }}/topics/extensions/#jobs">Set up a worker →</a>
+          <h3>Atomic writes and job delivery</h3>
+          <p>Your database write and job insert commit in the same PostgreSQL transaction, so a rolled-back write never leaves an orphaned job behind.</p>
+          <p>Register a River worker on <code>App.Jobs</code> to process queued work right after commit without running a separate broker.</p>
+          <a href="/en/{{ $version }}/topics/extensions/#jobs">Configure River workers <span aria-hidden="true">→</span></a>
         {{ else if eq .id "ui" }}
-          <h3>Refresh just the status badge</h3>
-          <p>Render a typed <code>.templ</code> or server TSX card with Tailwind v4 and <code>ui/kit</code>. With <a href="/en/{{ $version }}/howto/htmx/">htmx</a>, the button fetches fresh HTML and replaces only the badge.</p>
-          <p>Stream updates with Server-Sent Events via <code>response.SSE</code>. For local state, mark a React island with <code>"use client"</code>.</p>
-          <a href="/en/{{ $version }}/howto/component-authoring/">Build a component →</a>
+          <h3>Component-based UI in Go</h3>
+          <p>You build compile-checked <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>pkg/ui/kit</code>, then update parts of the page with <a href="/en/{{ $version }}/howto/htmx/">htmx</a>.</p>
+          <p>Stream live updates over Server-Sent Events with <code>response.SSE</code>, or opt into React islands with <code>"use client"</code> when you need client-side state.</p>
+          <a href="/en/{{ $version }}/howto/component-authoring/">Build a component <span aria-hidden="true">→</span></a>
         {{ else }}
-          <h3>Test the full form submission</h3>
-          <p>The first POST has no CSRF token and gets a 403. <code>SubmitForm</code> reads the token from the page, posts the form and gets a redirect. A fresh GET finds the saved task.</p>
-          <p><code>apptest</code> runs migrations on an isolated SQLite file by default. Set <code>CICADEL_TEST_DATABASE_URL</code> to run the same test on PostgreSQL.</p>
-          <a href="/en/{{ $version }}/topics/testing/">Test an app →</a>
+          <h3>Test the real stack in <code>go test</code></h3>
+          <p><code>apptest</code> starts your real router, middleware, migrations, and session auth so you can verify CSRF checks, permissions, and redirects without mocks.</p>
+          <p>Tests run against temporary SQLite files by default, and they run the same suite against PostgreSQL when <code>CICADEL_TEST_DATABASE_URL</code> is set.</p>
+          <a href="/en/{{ $version }}/topics/testing/">Write app tests <span aria-hidden="true">→</span></a>
         {{ end }}
       </div>
       {{ end }}
