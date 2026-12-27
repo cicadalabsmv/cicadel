@@ -8,7 +8,9 @@ use (
 	./contrib/migrations
 	./contrib/querygen
 	./contrib/s3
+	./contrib/staticsite
 	./examples/component-library
+	./website
 )
 
 replace (
@@ -19,4 +21,5 @@ replace (
 	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.1 => ./contrib/migrations
 	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.1 => ./contrib/querygen
 	github.com/cicadalabsmv/cicadel/contrib/s3 v0.1.1 => ./contrib/s3
+	github.com/cicadalabsmv/cicadel/contrib/staticsite v0.1.1 => ./contrib/staticsite
 )

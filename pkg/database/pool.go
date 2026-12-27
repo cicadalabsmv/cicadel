@@ -35,10 +35,16 @@ func (p *sharedPool) Close() error {
 	return nil
 }
 
-func openPool(ctx context.Context, s settings.Settings) (*sharedPool, error) {
+func openPool(ctx context.Context, s settings.Settings, readOnly bool) (*sharedPool, error) {
 	cfg, err := ParsePoolConfig(s.DatabaseURL)
 	if err != nil {
 		return nil, err
+	}
+	if readOnly {
+		if cfg.ConnConfig.RuntimeParams == nil {
+			cfg.ConnConfig.RuntimeParams = make(map[string]string, 1)
+		}
+		cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	}
 	if int64(s.MaxOpenConns) > math.MaxInt32 || cfg.HealthCheckPeriod <= 0 {
 		return nil, errors.New("database: invalid PostgreSQL pool limits")

@@ -56,7 +56,7 @@ class Homepage(HTMLParser):
     def handle_starttag(self, tag, attrs):
         node = dict(attrs)
         if tag in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6'):
-            # Hugo can omit a closing </p> before a heading when minifying HTML.
+            # Ensure no decorative label element precedes a heading.
             previous = self.previous_end or self.tags[-1]
             assert previous not in ('p', 'span', 'small'), f'Remove label above {tag}: {node}'
         self.previous_end = None

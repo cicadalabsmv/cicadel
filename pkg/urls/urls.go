@@ -95,6 +95,8 @@ type Route struct {
 	Handler            http.Handler
 	// LoginNotRequired opts this route out of global LoginRequiredMiddleware.
 	LoginNotRequired bool
+	// NoStatic marks this route as dynamic-only and excluded from static site export.
+	NoStatic bool
 }
 
 // RouteInfo describes a registered route for inspection.
@@ -103,6 +105,7 @@ type RouteInfo struct {
 	Path             string `json:"path"`
 	Name             string `json:"name"`
 	LoginNotRequired bool   `json:"login_not_required,omitempty"`
+	NoStatic         bool   `json:"no_static,omitempty"`
 }
 
 // RouteParam describes a named path parameter and its optional converter.
@@ -205,6 +208,23 @@ func LoginNotRequiredRoutes(routes ...Route) []Route {
 	return out
 }
 
+// NoStatic marks route as dynamic-only so static site exporters skip it.
+func NoStatic(route Route) Route {
+	route.NoStatic = true
+	return route
+}
+
+// NoStaticRoutes marks each route in routes as dynamic-only so static site
+// exporters skip them.
+func NoStaticRoutes(routes ...Route) []Route {
+	out := make([]Route, len(routes))
+	for i, r := range routes {
+		r.NoStatic = true
+		out[i] = r
+	}
+	return out
+}
+
 // Reserved Route.Method values marking fallback routes. They contain a
 // character no HTTP method may contain, so they never collide with one.
 const (
@@ -234,7 +254,7 @@ func MethodNotAllowed(path, name string, h http.HandlerFunc) Route {
 }
 
 // Include prefixes paths and qualifies names with namespace:name, preserving
-// route metadata such as LoginNotRequired. Fallback routes declared with
+// route metadata such as LoginNotRequired and NoStatic. Fallback routes declared with
 // NotFound and MethodNotAllowed are prefixed the same way, so they scope to
 // the included group.
 func Include(prefix, namespace string, routes ...Route) []Route {
@@ -487,7 +507,7 @@ func NewWith(opts Options, routes ...Route) (r *Router, err error) {
 		r.mux.Handle(pattern, handler)
 		r.named[route.Name] = compiled
 		r.byPattern[pattern] = compiled
-		r.order = append(r.order, RouteInfo{Method: route.Method, Path: route.Path, Name: route.Name, LoginNotRequired: route.LoginNotRequired})
+		r.order = append(r.order, RouteInfo{Method: route.Method, Path: route.Path, Name: route.Name, LoginNotRequired: route.LoginNotRequired, NoStatic: route.NoStatic})
 		registered = append(registered, compiled)
 	}
 	return r, nil
@@ -767,6 +787,7 @@ func (r *Router) Match(req *http.Request) (RouteInfo, bool) {
 		Path:             compiled.route.Path,
 		Name:             compiled.route.Name,
 		LoginNotRequired: compiled.route.LoginNotRequired,
+		NoStatic:         compiled.route.NoStatic,
 	}, true
 }
 

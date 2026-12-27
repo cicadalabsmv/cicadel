@@ -56,7 +56,7 @@ with urllib.request.urlopen(BASE + '/', timeout=30) as response:
     assert body == (PUBLIC / 'en/dev/index.html').read_bytes()
     html = body.decode()
     assert 'text/markdown' in html and 'describedby' in html
-    assert 'class=sidebar' in html
+    assert 'class="sidebar"' in html or 'class=sidebar' in html
 try:
     urllib.request.urlopen(BASE + '/not-a-document', timeout=30)
 except urllib.error.HTTPError as error:

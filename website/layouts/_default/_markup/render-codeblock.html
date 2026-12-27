@@ -1,9 +1,0 @@
-{{ $language := .Type | default "text" }}
-{{ $opts := dict }}
-{{ if not (transform.CanHighlight .Type) }}{{ $opts = dict "type" "text" }}{{ end }}
-{{ $labels := dict "sh" "Terminal" "bash" "Terminal" "shell" "Terminal" "console" "Terminal" "go" "Go" "templ" "templ" "text" "Text" "json" "JSON" "sql" "SQL" "css" "CSS" "html" "HTML" "yaml" "YAML" "toml" "TOML" "js" "JavaScript" "python" "Python" }}
-<div class="codeblock">
-<div class="code-caption"><span class="code-lang lang-{{ $language }}">{{ with .Attributes.title }}{{ . }}{{ else }}{{ index $labels $language | default $language }}{{ end }}</span><button class="copy-code" type="button" aria-label="Copy code"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
-{{ $result := transform.HighlightCodeBlock . $opts }}
-{{ $result.Wrapped }}
-</div>
