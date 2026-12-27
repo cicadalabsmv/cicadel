@@ -70,12 +70,24 @@ Construct `accounts.New(accounts.Options{DB: db, DeliverRecovery: deliver})`, th
 the installable app with its embedded resources, components, recorded migrations
 and protected routes. Register it once and run `migrate` before serving.
 
-`HTMLApp` owns LoadAndSave → CSRF → account-resolution middleware for its routes.
-Do not wrap those routes with those same middleware again. For another app's
-protected routes, apply `browser.Middleware` then `browser.LoginRequired` (HTML) or `browser.RequireLogin` (JSON), and
-use `accounts.UserFromContext` inside handlers. `RequireLogin` checks a freshly
-resolved account, rather than only a stored SCS user ID. Object permissions still
-require explicit application policy and scoped database queries.
+`HTMLApp` owns LoadAndSave → CSRF → account-resolution middleware for its routes
+and marks its intentionally anonymous routes (`login`, `recover`, `reset`,
+registration/verification, email confirmation, and OIDC start/handoff/callback)
+with `urls.LoginNotRequired`. Generated projects install
+`browser.LoginRequiredMiddleware("/accounts/login")` globally after
+`flash.Messages.Middleware`, using `urls.Router.Match` to enforce authentication
+on all matched routes unless opted out with `urls.LoginNotRequired(...)` while
+letting unmatched 404/405 requests fall through to router fallbacks.
+`Browser.Middleware` and `LoginRequiredMiddleware` share idempotent per-request
+session/user resolution so composing them across `HTMLApp`, `admin.NewSite`, and
+application CRUD routes loads the session and queries `accounts_sessions` once
+without applying browser CSRF globally to bearer-token `/api/v1/` routes. For
+apps with browser form mutations, install `browser.Middleware` on `App.Middleware`
+for CSRF enforcement; when global `LoginRequiredMiddleware` is disabled, apply
+`browser.Middleware` then `browser.LoginRequired` (HTML) or `browser.RequireLogin`
+(JSON), and use `accounts.UserFromContext` inside handlers. `RequireLogin` checks
+a freshly resolved account, rather than only a stored SCS user ID. Object
+permissions still require explicit application policy and scoped database queries.
 
 The starter uses PostgreSQL `accounts_browser_sessions` through SCS's configurable
 table name. Migration 002 adds the table without rewriting the existing accounts

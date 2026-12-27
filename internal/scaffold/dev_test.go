@@ -21,6 +21,24 @@ func TestGeneratedComponentReload(t *testing.T) {
 	if err := Project(dest, "example.com/reload"); err != nil {
 		t.Fatal(err)
 	}
+	// Mark "/" public in this reload fixture so anonymous HTTP polling observes home.templ directly.
+	urlsPath := filepath.Join(dest, "project", "urls.go")
+	urlsSource, err := os.ReadFile(urlsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	urlsUpdated := strings.Replace(string(urlsSource), `urls.Path("GET", "/", "home",`, `urls.LoginNotRequired(urls.Path("GET", "/", "home",`, 1)
+	urlsUpdated = strings.Replace(urlsUpdated, `response.Error(w, 500)
+			}
+		}),`, `response.Error(w, 500)
+			}
+		})),`, 1)
+	if urlsUpdated == string(urlsSource) {
+		t.Fatalf("failed to mark home route public in reload fixture:\n%s", urlsSource)
+	}
+	if err := os.WriteFile(urlsPath, []byte(urlsUpdated), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

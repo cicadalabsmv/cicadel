@@ -201,6 +201,71 @@ callback and existing `[]cicadel.App`. Pass `installed` to the project's
 
 The generated starter has the full setup in `project/application.go`.
 
+## Authentication by default (`LoginRequiredMiddleware`)
+
+Generated projects install `browser.LoginRequiredMiddleware("/accounts/login")`
+globally in `project/application.go` (after `flash.Messages.Middleware`),
+following Django's `LoginRequiredMiddleware` + `@login_not_required` model:
+
+- **Every matched route requires an authenticated user by default.** Anonymous
+  browser requests are redirected with `303 See Other` to `/accounts/login`
+  using the same safe local `next` rules and htmx `HX-Redirect` behavior as
+  `browser.LoginRequired`.
+- **Mark public routes explicitly.** Wrap intentionally anonymous routes (such
+  as a marketing landing page, public blog post, or health endpoint) with
+  `urls.LoginNotRequired(...)` or `urls.LoginNotRequiredRoutes(...)`.
+  `urls.Include(...)` preserves the flag on wrapped routes:
+
+  ```go
+  routes := []urls.Route{
+      urls.LoginNotRequired(urls.Path("GET", "/", "home", homeHandler)),
+      urls.LoginNotRequired(urls.Path("GET", "/health/live", "health:live", cicadel.Health(nil))),
+  }
+  publicBlog := urls.Include("/blog", "blog", urls.LoginNotRequiredRoutes(
+      urls.Path("GET", "/", "index", listPosts),
+      urls.Path("GET", "/{slug:slug}", "detail", showPost),
+  )...)
+  ```
+
+- **Audit public endpoints.** `go run manage.go routes --json` and
+  `go run manage.go describe --json` report `"login_not_required": true` on
+  every opted-out route (`urls.RouteInfo.LoginNotRequired`).
+- **Built-in account routes.** `Browser.HTMLApp` automatically marks its
+  anonymous routes (`login`, `recover`, `reset`, `register`, `verify`,
+  `resend-verification`, `confirm-email`, and OIDC start/handoff/callback) with
+  `urls.LoginNotRequired`, while keeping `/accounts`, `change-password`,
+  `logout`, `revoke`, `revoke-session`, `change-email`, `api-tokens`,
+  `impersonate/stop`, and `oidc/.../unlink` protected. `Service.HTTPApp` marks
+  its corresponding anonymous JSON endpoints the same way.
+- **Static assets, 404/405 fallbacks, and `/api/v1/`.**
+  - `/static/...` assets are served ahead of global middleware so login page
+    stylesheets load anonymously.
+  - Unmatched paths (404), converter mismatches (404), wrong methods (405), and
+    clean-path redirects fall through to the router's fallbacks and
+    `errorpages.Middleware` / `api.ErrorRoutes` rather than redirecting to login.
+  - `api.Registry.AppRoutes()` marks its routes `LoginNotRequired` because
+    `pkg/api` enforces its own fail-closed authentication (`api.Route.Public`
+    defaults to `false`, answering JSON `401`/`403` with `WWW-Authenticate`) and
+    bearer-token requests must never receive HTML `303` redirects or browser
+    CSRF rejections. Starter `/api/v1/openapi.json` and `/api/v1/docs/` in
+    `project/urls.go` remain behind authentication by default unless wrapped
+    with `urls.LoginNotRequired(...)`.
+- **Idempotent user/session resolution and CSRF.** `LoginRequiredMiddleware`
+  loads the browser session (idempotently with `flash.Messages.Middleware`) and
+  resolves `accounts.UserFromContext` / `accounts.CurrentUser` on every route
+  (including `LoginNotRequired` routes when a visitor is signed in), without
+  enforcing browser CSRF globally. App-scoped `browser.Middleware` (in
+  `HTMLApp`, `admin.NewSite`, or your CRUD apps) composes idempotently—querying
+  the session once and adding CSRF protection only to those browser apps.
+- **Redirect-loop safety.** `LoginRequiredMiddleware` validates that `loginURL`
+  is a local path (panicking otherwise) and never redirects requests whose path
+  matches `loginURL`.
+- **Disable global enforcement cleanly.** To switch a project to
+  public-by-default routing, remove
+  `browser.LoginRequiredMiddleware("/accounts/login")` from the global
+  middleware slice in `project/application.go`. `/accounts`, `/admin/`, `flash`,
+  and `/api/v1/` retain their own middleware and authentication checks.
+
 ## Protect a view
 
 `accounts.CurrentUser(r.Context())` always returns an `accounts.User`. Its zero

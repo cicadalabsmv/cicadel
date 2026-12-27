@@ -96,10 +96,17 @@ func (g *Registry) Routes() []Route {
 func (g *Registry) Router() (*urls.Router, error) { return urls.New(g.routes...) }
 
 // AppRoutes returns the registered HTTP routes for inclusion in a Cicadel app.
+//
+// Each returned route is marked urls.LoginNotRequired because pkg/api enforces
+// its own fail-closed authentication and authorization (api.Route.Public
+// defaults to false, answering JSON 401/403 with WWW-Authenticate) so global
+// browser LoginRequiredMiddleware does not redirect API clients to an HTML
+// sign-in page.
 func (g *Registry) AppRoutes() []urls.Route {
 	out := append([]urls.Route(nil), g.routes...)
 	for i := range out {
 		out[i].Handler = Boundary(out[i].Handler)
+		out[i].LoginNotRequired = true
 	}
 	return out
 }
@@ -141,7 +148,7 @@ func (g *Registry) add(meta Route, handler http.Handler, opts WriteOptions) erro
 		meta.Authenticators = append([]Authenticator(nil), g.authenticators...)
 	}
 	g.metadata = append(g.metadata, registeredRoute{meta, opts})
-	g.routes = append(g.routes, urls.Route{Method: meta.Method, Path: meta.Path, Name: meta.Name, Handler: authorized(handler, meta, g.authenticators)})
+	g.routes = append(g.routes, urls.Route{Method: meta.Method, Path: meta.Path, Name: meta.Name, Handler: authorized(handler, meta, g.authenticators), LoginNotRequired: true})
 	return nil
 }
 

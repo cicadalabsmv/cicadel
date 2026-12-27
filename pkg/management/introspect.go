@@ -43,11 +43,12 @@ type AppReport struct {
 
 // RouteReport describes one registered HTTP route and its owning app.
 type RouteReport struct {
-	Method     string            `json:"method"`
-	Path       string            `json:"path"`
-	Name       string            `json:"name"`
-	App        string            `json:"app"`
-	Parameters []urls.RouteParam `json:"parameters,omitempty"`
+	Method           string            `json:"method"`
+	Path             string            `json:"path"`
+	Name             string            `json:"name"`
+	App              string            `json:"app"`
+	Parameters       []urls.RouteParam `json:"parameters,omitempty"`
+	LoginNotRequired bool              `json:"login_not_required,omitempty"`
 }
 
 // AppMigrationStatus describes recorded and optional live migration state for one app.
@@ -249,6 +250,9 @@ func (m Manager) routes(_ context.Context, args []string, output io.Writer) erro
 		if len(params) > 0 {
 			extra = " params=" + strings.Join(params, ",")
 		}
+		if r.LoginNotRequired {
+			extra += " login_not_required"
+		}
 		if _, err := fmt.Fprintf(output, "%-6s %-35s name=%s app=%s%s\n", r.Method, r.Path, r.Name, appLabel, extra); err != nil {
 			return err
 		}
@@ -292,11 +296,12 @@ func (m Manager) collectRoutes(appFilter string) ([]RouteReport, error) {
 			continue
 		}
 		routes = append(routes, RouteReport{
-			Method:     r.Method,
-			Path:       r.Path,
-			Name:       r.Name,
-			App:        owner,
-			Parameters: urls.ParseParams(r.Path),
+			Method:           r.Method,
+			Path:             r.Path,
+			Name:             r.Name,
+			App:              owner,
+			Parameters:       urls.ParseParams(r.Path),
+			LoginNotRequired: r.LoginNotRequired,
 		})
 	}
 	return routes, nil

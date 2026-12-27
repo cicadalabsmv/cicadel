@@ -93,13 +93,16 @@ import (
 type Route struct {
 	Method, Path, Name string
 	Handler            http.Handler
+	// LoginNotRequired opts this route out of global LoginRequiredMiddleware.
+	LoginNotRequired bool
 }
 
 // RouteInfo describes a registered route for inspection.
 type RouteInfo struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Name   string `json:"name"`
+	Method           string `json:"method"`
+	Path             string `json:"path"`
+	Name             string `json:"name"`
+	LoginNotRequired bool   `json:"login_not_required,omitempty"`
 }
 
 // RouteParam describes a named path parameter and its optional converter.
@@ -180,7 +183,27 @@ type Options struct {
 // in "/" matches exactly that path. A value its converter rejects is answered
 // with 404 Not Found, by the nearest NotFound fallback when one is declared.
 // The package documentation describes each converter.
-func Path(method, path, name string, h http.HandlerFunc) Route { return Route{method, path, name, h} }
+func Path(method, path, name string, h http.HandlerFunc) Route {
+	return Route{Method: method, Path: path, Name: name, Handler: h}
+}
+
+// LoginNotRequired marks route as intentionally accessible without
+// authentication when global LoginRequiredMiddleware is enabled.
+func LoginNotRequired(route Route) Route {
+	route.LoginNotRequired = true
+	return route
+}
+
+// LoginNotRequiredRoutes marks each route in routes as intentionally accessible
+// without authentication when global LoginRequiredMiddleware is enabled.
+func LoginNotRequiredRoutes(routes ...Route) []Route {
+	out := make([]Route, len(routes))
+	for i, r := range routes {
+		r.LoginNotRequired = true
+		out[i] = r
+	}
+	return out
+}
 
 // Reserved Route.Method values marking fallback routes. They contain a
 // character no HTTP method may contain, so they never collide with one.
@@ -198,7 +221,7 @@ const (
 // reported by Current while h runs; it cannot be reversed. h must write the
 // 404 status itself.
 func NotFound(path, name string, h http.HandlerFunc) Route {
-	return Route{notFoundMethod, path, name, h}
+	return Route{Method: notFoundMethod, Path: path, Name: name, Handler: h}
 }
 
 // MethodNotAllowed declares a fallback route: h answers every request at or
@@ -207,12 +230,13 @@ func NotFound(path, name string, h http.HandlerFunc) Route {
 // and h must write the 405 status itself. path, name and nesting follow the
 // rules of NotFound.
 func MethodNotAllowed(path, name string, h http.HandlerFunc) Route {
-	return Route{methodNotAllowedMethod, path, name, h}
+	return Route{Method: methodNotAllowedMethod, Path: path, Name: name, Handler: h}
 }
 
-// Include prefixes paths and qualifies names with namespace:name. Fallback
-// routes declared with NotFound and MethodNotAllowed are prefixed the same
-// way, so they scope to the included group.
+// Include prefixes paths and qualifies names with namespace:name, preserving
+// route metadata such as LoginNotRequired. Fallback routes declared with
+// NotFound and MethodNotAllowed are prefixed the same way, so they scope to
+// the included group.
 func Include(prefix, namespace string, routes ...Route) []Route {
 	out := make([]Route, len(routes))
 	for i, r := range routes {
@@ -234,16 +258,18 @@ type paramSpec struct {
 }
 
 type compiledRoute struct {
-	route    Route
-	muxPath  string
-	params   []paramSpec
-	literals []string // len(literals) == len(params)+1
+	route           Route
+	muxPath         string
+	params          []paramSpec
+	literals        []string // len(literals) == len(params)+1
+	escapedLiterals []string // EscapedPath forms of literals for Match
 }
 
 type Router struct {
-	mux   *http.ServeMux
-	named map[string]compiledRoute
-	order []RouteInfo
+	mux       *http.ServeMux
+	named     map[string]compiledRoute
+	byPattern map[string]compiledRoute
+	order     []RouteInfo
 	// notFound and methodNotAllowed hold the declared fallbacks, longest
 	// scope first. Both are empty for a router without fallbacks, which then
 	// serves straight from the mux.
@@ -399,7 +425,7 @@ func NewWith(opts Options, routes ...Route) (r *Router, err error) {
 		}
 	}()
 
-	r = &Router{mux: http.NewServeMux(), named: map[string]compiledRoute{}}
+	r = &Router{mux: http.NewServeMux(), named: map[string]compiledRoute{}, byPattern: map[string]compiledRoute{}}
 	// Fallbacks are collected first: a route's converter guard needs the
 	// NotFound fallback that covers it, wherever it was declared.
 	names := map[string]bool{}
@@ -457,9 +483,11 @@ func NewWith(opts Options, routes ...Route) (r *Router, err error) {
 		if needsConverterGuard(compiled.params) {
 			handler = guardConverters(compiled.params, handler, nearest(r.notFound, staticPrefix(route.Path)))
 		}
-		r.mux.Handle(route.Method+" "+compiled.muxPath, handler)
+		pattern := route.Method + " " + compiled.muxPath
+		r.mux.Handle(pattern, handler)
 		r.named[route.Name] = compiled
-		r.order = append(r.order, RouteInfo{Method: route.Method, Path: route.Path, Name: route.Name})
+		r.byPattern[pattern] = compiled
+		r.order = append(r.order, RouteInfo{Method: route.Method, Path: route.Path, Name: route.Name, LoginNotRequired: route.LoginNotRequired})
 		registered = append(registered, compiled)
 	}
 	return r, nil
@@ -523,7 +551,51 @@ func compileRoute(route Route, converters map[string]Converter) (compiledRoute, 
 	literals = append(literals, route.Path[last:])
 	muxBuilder.WriteString(route.Path[last:])
 	muxPattern := muxPath(muxBuilder.String())
-	return compiledRoute{route: route, muxPath: muxPattern, params: params, literals: literals}, nil
+	escapedLiterals := make([]string, len(literals))
+	for i, lit := range literals {
+		escapedLiterals[i] = (&url.URL{Path: lit}).EscapedPath()
+	}
+	return compiledRoute{route: route, muxPath: muxPattern, params: params, literals: literals, escapedLiterals: escapedLiterals}, nil
+}
+
+func (c compiledRoute) matchPath(req *http.Request) bool {
+	p := req.URL.EscapedPath()
+	if len(c.params) == 0 {
+		return p == c.escapedLiterals[0]
+	}
+	for i, spec := range c.params {
+		lit := c.escapedLiterals[i]
+		if !strings.HasPrefix(p, lit) {
+			return false
+		}
+		p = p[len(lit):]
+		var raw string
+		if spec.wildcard {
+			raw = p
+			p = ""
+		} else if c.escapedLiterals[i+1] == "" {
+			if strings.ContainsRune(p, '/') {
+				return false
+			}
+			raw = p
+			p = ""
+		} else {
+			idx := strings.IndexByte(p, '/')
+			if idx < 0 {
+				return false
+			}
+			raw = p[:idx]
+			p = p[idx:]
+		}
+		val, err := url.PathUnescape(raw)
+		if err != nil {
+			return false
+		}
+		if spec.check.Match != nil && !spec.check.Match(val) {
+			return false
+		}
+	}
+	return p == c.escapedLiterals[len(c.params)]
 }
 
 func needsConverterGuard(params []paramSpec) bool {
@@ -668,6 +740,34 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		releaseFallbackWriter(fw)
 	}
+}
+
+// Match reports whether req matches a registered route without executing its
+// handler. It respects HTTP methods (including HEAD matching GET), exact
+// trailing-slash patterns, and typed path parameter converters. Unmatched
+// paths, wrong methods (405), converter mismatches, and clean-path redirects
+// return (RouteInfo{}, false).
+func (r *Router) Match(req *http.Request) (RouteInfo, bool) {
+	if r == nil || req == nil {
+		return RouteInfo{}, false
+	}
+	_, pattern := r.mux.Handler(req)
+	if pattern == "" {
+		return RouteInfo{}, false
+	}
+	compiled, ok := r.byPattern[pattern]
+	if !ok {
+		return RouteInfo{}, false
+	}
+	if !compiled.matchPath(req) {
+		return RouteInfo{}, false
+	}
+	return RouteInfo{
+		Method:           compiled.route.Method,
+		Path:             compiled.route.Path,
+		Name:             compiled.route.Name,
+		LoginNotRequired: compiled.route.LoginNotRequired,
+	}, true
 }
 
 // Routes returns registered route metadata in registration order.

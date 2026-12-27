@@ -10,10 +10,17 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/cicadalabsmv/cicadel"
 	"github.com/cicadalabsmv/cicadel/pkg/security"
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
 )
 
 const browserTokenKey = "accounts_token"
+
+// browserResolvedKey marks a request whose browser session user has already
+// been resolved by this Browser so composing LoginRequiredMiddleware and
+// Browser.Middleware is idempotent (one DB lookup and one permission cache).
+type browserResolvedKey struct{ browser *Browser }
 
 // Browser binds account revocation and disabled-user checks to server-side SCS
 // sessions. Install Middleware outside routes; it owns LoadAndSave and CSRF.
@@ -31,8 +38,66 @@ func (s *Service) Browser(sessions *security.Sessions) (*Browser, error) {
 	return &Browser{service: s, sessions: sessions}, nil
 }
 
+// resolveSessionUser populates accounts.UserFromContext (and impersonator and
+// permission cache) from the loaded browser session. It is idempotent per
+// Browser on a request, so global LoginRequiredMiddleware and route-scoped
+// Browser.Middleware never double-query the database or reset the permission
+// cache.
+func (b *Browser) resolveSessionUser(next http.Handler) http.Handler {
+	key := browserResolvedKey{browser: b}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(key) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx := r.Context()
+		if ctx.Value(permissionCacheKey{}) == nil {
+			ctx = withPermissionCache(ctx)
+		}
+		ctx = context.WithValue(ctx, key, true)
+		raw := b.sessions.GetString(ctx, browserTokenKey)
+		if raw != "" {
+			u, err := b.service.Current(ctx, raw)
+			if err != nil {
+				if !errors.Is(err, ErrCredentials) {
+					http.Error(w, "Authentication unavailable", 503)
+					return
+				}
+				if err := b.sessions.Logout(ctx); err != nil {
+					http.Error(w, "Internal Server Error", 500)
+					return
+				}
+			} else {
+				ctx = context.WithValue(ctx, userKey{}, u)
+				if actorRaw := b.sessions.GetString(ctx, browserActorKey); actorRaw != "" {
+					// An impersonation session: the superuser's own session
+					// must stay valid too, or the browser is signed out.
+					actor, err := b.service.Current(ctx, actorRaw)
+					if err != nil {
+						if !errors.Is(err, ErrCredentials) {
+							http.Error(w, "Authentication unavailable", 503)
+							return
+						}
+						if err := b.Logout(ctx); err != nil {
+							http.Error(w, "Internal Server Error", 500)
+							return
+						}
+						next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key, true)))
+						return
+					}
+					ctx = context.WithValue(ctx, actorKey{}, actor)
+				}
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 // Middleware loads the session, enforces CSRF on unsafe methods and resolves
-// the signed-in user. Install it once, outside every route that needs a user.
+// the signed-in user. Install it on apps whose browser routes mutate state.
+// It composes idempotently with global LoginRequiredMiddleware and
+// flash.Messages.Middleware: the session is loaded/saved once and the user is
+// resolved once per request.
 //
 // CSRF protection is scoped to the routes this middleware wraps; it is not
 // project-wide. HTMLApp applies it to the account pages and the generated
@@ -48,49 +113,10 @@ func (s *Service) Browser(sessions *security.Sessions) (*Browser, error) {
 // Service.APIBearer, and APICookie for cookie clients, which applies the same
 // CSRF check to cookie requests only.
 func (b *Browser) Middleware(next http.Handler) http.Handler {
-	resolve := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(withPermissionCache(r.Context()))
-		raw := b.sessions.GetString(r.Context(), browserTokenKey)
-		if raw != "" {
-			u, err := b.service.Current(r.Context(), raw)
-			if err != nil {
-				if !errors.Is(err, ErrCredentials) {
-					http.Error(w, "Authentication unavailable", 503)
-					return
-				}
-				if err := b.sessions.Logout(r.Context()); err != nil {
-					http.Error(w, "Internal Server Error", 500)
-					return
-				}
-			} else {
-				ctx := context.WithValue(r.Context(), userKey{}, u)
-				if actorRaw := b.sessions.GetString(ctx, browserActorKey); actorRaw != "" {
-					// An impersonation session: the superuser's own session
-					// must stay valid too, or the browser is signed out.
-					actor, err := b.service.Current(ctx, actorRaw)
-					if err != nil {
-						if !errors.Is(err, ErrCredentials) {
-							http.Error(w, "Authentication unavailable", 503)
-							return
-						}
-						if err := b.Logout(ctx); err != nil {
-							http.Error(w, "Internal Server Error", 500)
-							return
-						}
-						next.ServeHTTP(w, r)
-						return
-					}
-					ctx = context.WithValue(ctx, actorKey{}, actor)
-				}
-				r = r.WithContext(ctx)
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
 	// Request bodies keep the application's limit (settings.MaxBodyBytes,
 	// or a route's bodylimit.Limit or upload limit); the account pages bound
 	// their own forms more tightly.
-	return b.sessions.LoadAndSave(b.sessions.CSRF(resolve))
+	return b.sessions.LoadAndSave(b.sessions.CSRF(b.resolveSessionUser(next)))
 }
 
 // Login rotates the cookie session and CSRF token, and retains the account token
@@ -180,6 +206,27 @@ func (b *Browser) RequireLogin(next http.Handler) http.Handler {
 //     host.
 //
 // next only ever holds a local path; the sign-in page ignores any other value.
+func redirectToLogin(w http.ResponseWriter, r *http.Request, loginURL string) {
+	w.Header().Add("Vary", "HX-Request")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("HX-Request") == "true" {
+		target := ""
+		if current, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && current.Host != "" && current.Host == r.Host {
+			target = current.RequestURI()
+		} else if r.Method == http.MethodGet {
+			target = r.URL.RequestURI()
+		}
+		w.Header().Set("HX-Redirect", loginURLWithNext(loginURL, target))
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	target := ""
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		target = r.URL.RequestURI()
+	}
+	http.Redirect(w, r, loginURLWithNext(loginURL, target), http.StatusSeeOther)
+}
+
 func (b *Browser) LoginRequired(loginURL string) func(http.Handler) http.Handler {
 	if !localPath(loginURL) {
 		panic(fmt.Sprintf("accounts: login URL %q must be a local path", loginURL))
@@ -190,25 +237,74 @@ func (b *Browser) LoginRequired(loginURL string) func(http.Handler) http.Handler
 				next.ServeHTTP(w, r)
 				return
 			}
-			w.Header().Add("Vary", "HX-Request")
-			w.Header().Set("Cache-Control", "no-store")
-			if r.Header.Get("HX-Request") == "true" {
-				target := ""
-				if current, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && current.Host != "" && current.Host == r.Host {
-					target = current.RequestURI()
-				} else if r.Method == http.MethodGet {
-					target = r.URL.RequestURI()
+			redirectToLogin(w, r, loginURL)
+		})
+	}
+}
+
+type routeMatcher interface {
+	Match(*http.Request) (urls.RouteInfo, bool)
+}
+
+// LoginRequiredMiddleware returns global middleware that requires an
+// authenticated user on every matched route unless the route was explicitly
+// opted out with urls.LoginNotRequired (or urls.LoginNotRequiredRoutes).
+//
+// Like Django's LoginRequiredMiddleware:
+//   - Matched routes without LoginNotRequired redirect anonymous visitors with
+//     the same safe local next-URL and htmx HX-Redirect behavior as LoginRequired.
+//   - Matched routes with LoginNotRequired proceed anonymously while still
+//     populating accounts.UserFromContext / accounts.CurrentUser when signed in.
+//   - Unmatched requests (404 Not Found, 405 Method Not Allowed, converter
+//     mismatches, and clean-path redirects) pass through so the router's
+//     fallbacks and errorpages middleware handle them.
+//   - Requests targeting loginURL's path never redirect to avoid redirect loops.
+//
+// LoginRequiredMiddleware loads the browser session (idempotently with
+// flash.Messages.Middleware and Browser.Middleware) and resolves the signed-in
+// user without applying browser CSRF globally, so bearer-token API routes and
+// app-scoped Browser.Middleware compose cleanly.
+//
+// loginURL must be a local path such as "/accounts/login";
+// LoginRequiredMiddleware panics otherwise.
+func (b *Browser) LoginRequiredMiddleware(loginURL string) cicadel.Middleware {
+	if b == nil || b.sessions == nil {
+		panic("accounts: LoginRequiredMiddleware requires a Browser")
+	}
+	if !localPath(loginURL) {
+		panic(fmt.Sprintf("accounts: login URL %q must be a local path", loginURL))
+	}
+	parsedLogin, _ := url.Parse(loginURL)
+	loginPath := parsedLogin.Path
+	return func(next http.Handler) http.Handler {
+		fallbackMatcher, _ := next.(routeMatcher)
+		enforce := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var matcher routeMatcher = fallbackMatcher
+			if router := urls.RouterFrom(r.Context()); router != nil {
+				matcher = router
+			}
+			if matcher != nil {
+				info, ok := matcher.Match(r)
+				if !ok {
+					next.ServeHTTP(w, r)
+					return
 				}
-				w.Header().Set("HX-Redirect", loginURLWithNext(loginURL, target))
-				w.WriteHeader(http.StatusOK)
+				if info.LoginNotRequired {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			if r.URL.Path == loginPath {
+				next.ServeHTTP(w, r)
 				return
 			}
-			target := ""
-			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				target = r.URL.RequestURI()
+			if _, ok := UserFromContext(r.Context()); ok {
+				next.ServeHTTP(w, r)
+				return
 			}
-			http.Redirect(w, r, loginURLWithNext(loginURL, target), http.StatusSeeOther)
+			redirectToLogin(w, r, loginURL)
 		})
+		return b.sessions.LoadAndSave(b.resolveSessionUser(enforce))
 	}
 }
 

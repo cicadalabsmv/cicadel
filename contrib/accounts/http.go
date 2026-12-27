@@ -55,19 +55,27 @@ func (s *Service) HTTPApp(prefix string) cicadel.App {
 	a := s.App()
 	prefix = strings.TrimSuffix(prefix, "/")
 	for _, action := range []string{"login", "logout", "change-password", "request-recovery", "reset-password", "revoke"} {
-		a.Routes = append(a.Routes, urls.Path("POST", prefix+"/"+action, "accounts:"+action, s.action(action)))
+		route := urls.Path("POST", prefix+"/"+action, "accounts:"+action, s.action(action))
+		if action == "login" || action == "request-recovery" || action == "reset-password" {
+			route = urls.LoginNotRequired(route)
+		}
+		a.Routes = append(a.Routes, route)
 	}
 	a.Routes = append(a.Routes, s.APITokenRoutes(prefix)...)
 	a.Routes = append(a.Routes, urls.Path("GET", prefix+"/sessions", "accounts:sessions", s.sessionAction))
 	a.Routes = append(a.Routes, urls.Path("POST", prefix+"/revoke-session", "accounts:revoke-session", s.action("revoke-session")))
 	if s.options.RegistrationEnabled {
 		for _, action := range []string{"register", "verify", "resend-verification"} {
-			a.Routes = append(a.Routes, urls.Path("POST", prefix+"/"+action, "accounts:"+action, s.action(action)))
+			a.Routes = append(a.Routes, urls.LoginNotRequired(urls.Path("POST", prefix+"/"+action, "accounts:"+action, s.action(action))))
 		}
 	}
 	if s.options.VerificationSigner != nil && s.options.DeliverEmailChange != nil && s.options.NotifyOldEmail != nil {
 		for _, action := range []string{"change-email", "confirm-email"} {
-			a.Routes = append(a.Routes, urls.Path("POST", prefix+"/"+action, "accounts:"+action, s.action(action)))
+			route := urls.Path("POST", prefix+"/"+action, "accounts:"+action, s.action(action))
+			if action == "confirm-email" {
+				route = urls.LoginNotRequired(route)
+			}
+			a.Routes = append(a.Routes, route)
 		}
 	}
 	return a

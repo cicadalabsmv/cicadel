@@ -90,37 +90,46 @@ func (b *Browser) HTMLApp(options Pages) (cicadel.App, error) {
 	}
 	app.Components = []ui.Export{page.Export(1)}
 	app.ComponentAssets = []string{accountui.Stylesheet}
+	addPageRoute := func(method, routePath, name, action string, loginNotRequired bool) {
+		route := urls.Path(method, routePath, name, b.page(options, prefix, action))
+		if loginNotRequired {
+			route = urls.LoginNotRequired(route)
+		}
+		app.Routes = append(app.Routes, route)
+	}
 	for _, action := range []string{"login", "recover", "reset", "change-password", "logout", "revoke", "revoke-session", "account"} {
 		path := prefix + "/" + action
 		if action == "account" {
 			path = prefix
 		}
+		anonymous := action == "login" || action == "recover" || action == "reset"
 		if action != "logout" && action != "revoke" && action != "revoke-session" {
-			app.Routes = append(app.Routes, urls.Path("GET", path, "accounts:"+action, b.page(options, prefix, action)))
+			addPageRoute("GET", path, "accounts:"+action, action, anonymous)
 		}
 		if action != "account" {
-			app.Routes = append(app.Routes, urls.Path("POST", path, "accounts:"+action+"-submit", b.page(options, prefix, action)))
+			addPageRoute("POST", path, "accounts:"+action+"-submit", action, anonymous)
 		}
 	}
 	if b.service.options.RegistrationEnabled {
 		for _, action := range []string{"register", "verify", "resend-verification"} {
-			app.Routes = append(app.Routes, urls.Path("GET", prefix+"/"+action, "accounts:"+action, b.page(options, prefix, action)))
-			app.Routes = append(app.Routes, urls.Path("POST", prefix+"/"+action, "accounts:"+action+"-submit", b.page(options, prefix, action)))
+			addPageRoute("GET", prefix+"/"+action, "accounts:"+action, action, true)
+			addPageRoute("POST", prefix+"/"+action, "accounts:"+action+"-submit", action, true)
 		}
 	}
 	if b.service.options.VerificationSigner != nil && b.service.options.DeliverEmailChange != nil && b.service.options.NotifyOldEmail != nil {
 		for _, action := range []string{"change-email", "confirm-email"} {
-			app.Routes = append(app.Routes, urls.Path("GET", prefix+"/"+action, "accounts:"+action, b.page(options, prefix, action)))
-			app.Routes = append(app.Routes, urls.Path("POST", prefix+"/"+action, "accounts:"+action+"-submit", b.page(options, prefix, action)))
+			anonymous := action == "confirm-email"
+			addPageRoute("GET", prefix+"/"+action, "accounts:"+action, action, anonymous)
+			addPageRoute("POST", prefix+"/"+action, "accounts:"+action+"-submit", action, anonymous)
 		}
 	}
 	app.Routes = append(app.Routes, urls.Path("GET", prefix+"/api-tokens", "accounts:api-tokens-page", b.apiTokenPage(options, prefix)), urls.Path("POST", prefix+"/api-tokens", "accounts:api-tokens-create", b.apiTokenPage(options, prefix)), urls.Path("POST", prefix+"/api-tokens/revoke", "accounts:api-tokens-revoke", b.apiTokenPage(options, prefix)))
 	app.Routes = append(app.Routes, urls.Path("POST", prefix+"/impersonate/stop", "accounts:impersonate-stop", b.stopImpersonating(options, prefix)))
 	if len(order) != 0 {
 		app.Routes = append(app.Routes,
-			urls.Path("POST", prefix+"/oidc/{provider}", "accounts:oidc-start", b.oidcStart(options, prefix, clients)),
-			urls.Path("GET", prefix+"/oidc/{provider}/go", "accounts:oidc-handoff", b.oidcHandoff(options, prefix, clients)),
-			urls.Path("GET", prefix+"/oidc/{provider}/callback", "accounts:oidc-callback", b.oidcCallback(options, prefix, clients)),
+			urls.LoginNotRequired(urls.Path("POST", prefix+"/oidc/{provider}", "accounts:oidc-start", b.oidcStart(options, prefix, clients))),
+			urls.LoginNotRequired(urls.Path("GET", prefix+"/oidc/{provider}/go", "accounts:oidc-handoff", b.oidcHandoff(options, prefix, clients))),
+			urls.LoginNotRequired(urls.Path("GET", prefix+"/oidc/{provider}/callback", "accounts:oidc-callback", b.oidcCallback(options, prefix, clients))),
 			urls.Path("POST", prefix+"/oidc/{provider}/unlink", "accounts:oidc-unlink", b.oidcUnlink(options, prefix, clients)),
 		)
 	}

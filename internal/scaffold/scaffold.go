@@ -309,7 +309,17 @@ var staticFiles embed.FS
 func StaticFiles()fs.FS{files,err:=fs.Sub(staticFiles,"static");if err!=nil{panic(err)};return files}
 func RootURLs()([]urls.Route,error){return RootURLsWithDeps(Deps{})}
 func RootURLsWithAPI(registry *api.Registry)([]urls.Route,error){return RootURLsWithDeps(Deps{API:registry})}
-func RootURLsWithDeps(deps Deps)([]urls.Route,error){registry:=deps.API;if registry==nil{registry=APIRegistry()};apiHandler,err:=registry.OpenAPIHandler(APIOptions());if err!=nil{return nil,err};routes:=[]urls.Route{urls.Path("GET","/api/v1/openapi.json","api:openapi",apiHandler.ServeHTTP),urls.Path("GET","/api/v1/docs/","api:docs",apiHandler.ServeHTTP),urls.Path("GET","/","home",func(w http.ResponseWriter,r *http.Request){stylesheet,err:=static.URL(r.Context(),"project","app.css");if err!=nil{response.Error(w,500);return};messages,err:=flash.From(r.Context()).Pop(r.Context());if err!=nil{response.Error(w,500);return};if err:=(ui.Renderer{}).HTML(r.Context(),w,200,ui.Fragment(home(stylesheet,messages)));err!=nil&&!ui.Committed(err){response.Error(w,500)}})}
+// RootURLsWithDeps declares top-level routes. Every route requires
+// authentication by default via LoginRequiredMiddleware (project/application.go);
+// wrap intentionally public routes (e.g. a landing page or health check) with
+// urls.LoginNotRequired(...).
+func RootURLsWithDeps(deps Deps)([]urls.Route,error){registry:=deps.API;if registry==nil{registry=APIRegistry()};apiHandler,err:=registry.OpenAPIHandler(APIOptions());if err!=nil{return nil,err};routes:=[]urls.Route{
+// Protected by default; wrap with urls.LoginNotRequired(...) to expose OpenAPI publicly.
+urls.Path("GET","/api/v1/openapi.json","api:openapi",apiHandler.ServeHTTP),
+urls.Path("GET","/api/v1/docs/","api:docs",apiHandler.ServeHTTP),
+// Protected by default; wrap with urls.LoginNotRequired(...) for a public landing page.
+urls.Path("GET","/","home",func(w http.ResponseWriter,r *http.Request){stylesheet,err:=static.URL(r.Context(),"project","app.css");if err!=nil{response.Error(w,500);return};messages,err:=flash.From(r.Context()).Pop(r.Context());if err!=nil{response.Error(w,500);return};if err:=(ui.Renderer{}).HTML(r.Context(),w,200,ui.Fragment(home(stylesheet,messages)));err!=nil&&!ui.Committed(err){response.Error(w,500)}}),
+}
 // Unknown paths, rejected path parameters and wrong methods under /api/v1/
 // answer with the JSON error envelope instead of the HTML or plain-text pages.
 return append(routes,api.ErrorRoutes(APIOptions().Prefix,"api")...),nil}

@@ -74,6 +74,10 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 		return GenerateReport{}, err
 	}
 
+	routeInstruction := fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go) and supply Authorize if access should be restricted further. Projects enable LoginRequiredMiddleware by default; wrap with urls.LoginNotRequired(%sPageRoute(cfg)) only if this page should be accessible anonymously.", pageName, appName, pageName)
+	if shell == "marketing" || shell == "auth" {
+		routeInstruction = fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go). Projects enable LoginRequiredMiddleware by default; wrap public %s pages with urls.LoginNotRequired(%sPageRoute(cfg)).", pageName, appName, shell, pageName)
+	}
 	return GenerateReport{
 		Generator: "page",
 		Target:    fmt.Sprintf("%s:%s", appName, pageName),
@@ -88,7 +92,7 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 			{
 				File:        goRel,
 				Section:     pageName + "PageHandler / " + pageName + "PageRoute",
-				Instruction: fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go) and supply Authorize if access should be restricted.", pageName, appName),
+				Instruction: routeInstruction,
 			},
 			{
 				File:        templRel,
@@ -159,6 +163,11 @@ func renderPageGo(pkg, pageName, snake, camel, route, title, shell string) []byt
 	b.WriteString("}\n\n")
 
 	fmt.Fprintf(&b, "// %sPageRoute registers GET %s for %s.\n", pageName, route, pageName)
+	if shell == "marketing" || shell == "auth" {
+		fmt.Fprintf(&b, "// Projects enable LoginRequiredMiddleware by default; wrap with\n// urls.LoginNotRequired(%sPageRoute(cfg)) to expose this %s page publicly.\n", pageName, shell)
+	} else {
+		fmt.Fprintf(&b, "// Protected by LoginRequiredMiddleware by default; wrap with\n// urls.LoginNotRequired(...) only if anonymous access is intended.\n")
+	}
 	fmt.Fprintf(&b, "func %sPageRoute(cfg %sPageConfig) urls.Route {\n", pageName, pageName)
 	fmt.Fprintf(&b, "\treturn urls.Path(http.MethodGet, %q, %q, %sPageHandler(cfg))\n", route, pkg+":"+snake, pageName)
 	b.WriteString("}\n")

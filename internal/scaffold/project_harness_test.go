@@ -34,6 +34,11 @@ func TestGeneratedProjectWithStartProjectAndSmoke(t *testing.T) {
 	h := apptest.StartProject(t, project.Build)
 	service := accountstest.NewService(t, h.DB)
 
+	// Default LoginRequiredMiddleware protects "/" while allowing "/accounts/login".
+	anonClient := h.NewClient()
+	anonClient.Get(t, "/").Status(t, http.StatusSeeOther).Header(t, "Location", "/accounts/login")
+	anonClient.Get(t, "/accounts/login").Status(t, http.StatusOK)
+
 	userClient := h.NewClient()
 	accountstest.CreateAndLogin(t, userClient, service, "reader@example.com", "strong-password-1")
 	userClient.Get(t, "/").Status(t, http.StatusOK).Contains(t, "Application started.")

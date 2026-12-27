@@ -78,7 +78,7 @@ func buildIntrospectApp(t *testing.T, env map[string]string) *cicadel.Applicatio
 			Settings: settings.NewPackage(introspectSettings{Endpoint: "https://api.example.test"}),
 			Events:   []events.Declaration{published},
 			Routes: urls.Include("/blog", "blog",
-				urls.Path("GET", "/", "index", okHandler),
+				urls.LoginNotRequired(urls.Path("GET", "/", "index", okHandler)),
 				urls.Path("GET", "/posts/{slug:slug}", "detail", okHandler),
 				urls.Path("GET", "/files/{rest...}", "files", okHandler),
 			),
@@ -128,10 +128,19 @@ func TestRoutesCommandTextJSONAndFilter(t *testing.T) {
 	if len(routes) != 7 {
 		t.Fatalf("got %d routes, want 7: %+v", len(routes), routes)
 	}
-	var foundDetail, foundFiles bool
+	var foundIndex, foundDetail, foundFiles bool
 	for _, r := range routes {
+		if r.Name == "blog:index" {
+			foundIndex = true
+			if !r.LoginNotRequired {
+				t.Fatalf("expected blog:index LoginNotRequired=true: %+v", r)
+			}
+		}
 		if r.Name == "blog:detail" {
 			foundDetail = true
+			if r.LoginNotRequired {
+				t.Fatalf("expected blog:detail LoginNotRequired=false: %+v", r)
+			}
 			if r.App != "blog" || len(r.Parameters) != 1 || r.Parameters[0].Name != "slug" || r.Parameters[0].Converter != "slug" {
 				t.Fatalf("unexpected blog:detail route: %+v", r)
 			}
@@ -143,7 +152,7 @@ func TestRoutesCommandTextJSONAndFilter(t *testing.T) {
 			}
 		}
 	}
-	if !foundDetail || !foundFiles {
+	if !foundIndex || !foundDetail || !foundFiles {
 		t.Fatalf("missing expected routes in %+v", routes)
 	}
 
@@ -170,7 +179,7 @@ func TestRoutesCommandTextJSONAndFilter(t *testing.T) {
 	if err := m.Run(t.Context(), []string{"routes", "--app", "blog"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "/blog/posts/{slug:slug}") || !strings.Contains(out.String(), "params=slug:slug") {
+	if !strings.Contains(out.String(), "/blog/posts/{slug:slug}") || !strings.Contains(out.String(), "params=slug:slug") || !strings.Contains(out.String(), "login_not_required") {
 		t.Fatalf("unexpected routes text:\n%s", out.String())
 	}
 
@@ -238,6 +247,15 @@ func TestDescribeCommandJSONTextAndSecretRedaction(t *testing.T) {
 	}
 	if len(manifest.Apps) != 2 || len(manifest.Routes) != 7 || len(manifest.Models) != 1 {
 		t.Fatalf("unexpected counts: apps=%d routes=%d models=%d", len(manifest.Apps), len(manifest.Routes), len(manifest.Models))
+	}
+	var sawPublicBlogIndex bool
+	for _, r := range manifest.Routes {
+		if r.Name == "blog:index" && r.LoginNotRequired {
+			sawPublicBlogIndex = true
+		}
+	}
+	if !sawPublicBlogIndex {
+		t.Fatalf("describe --json missing login_not_required on blog:index: %+v", manifest.Routes)
 	}
 	if manifest.Models[0].Table != "introspect_posts" || len(manifest.Models[0].Columns) < 3 {
 		t.Fatalf("unexpected model report: %+v", manifest.Models[0])

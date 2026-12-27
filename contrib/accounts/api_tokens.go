@@ -201,7 +201,10 @@ func cachedPermissionContext(s *Service, u User) (func(context.Context, string) 
 	}
 	enrich := func(ctx context.Context) context.Context {
 		ctx = context.WithValue(ctx, userKey{}, u)
-		return context.WithValue(ctx, permissionCacheKey{}, cache)
+		if ctx.Value(permissionCacheKey{}) == nil {
+			ctx = context.WithValue(ctx, permissionCacheKey{}, cache)
+		}
+		return ctx
 	}
 	return perm, enrich
 }

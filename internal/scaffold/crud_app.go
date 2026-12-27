@@ -637,7 +637,10 @@ func TestMODELAPI(t *testing.T) {
 		Published: true,
 	}, token)
 	created.Status(t, http.StatusCreated)
-	doc := anon.Get(t, "/api/v1/openapi.json").Status(t, http.StatusOK).Body
+	anon.Get(t, "/api/v1/openapi.json").Status(t, http.StatusSeeOther)
+	docsClient := h.NewClient()
+	accountstest.CookieLogin(t, docsClient, "apieditor@example.test", "strong-password-2")
+	doc := docsClient.Get(t, "/api/v1/openapi.json").Status(t, http.StatusOK).Body
 	created.OpenAPISchema(t, doc, http.MethodPost, "/api/v1/RESOURCE_NAME/")
 	if created.Value.Title != "API SINGULAR_TITLE" || !created.Value.Published {
 		t.Fatalf("unexpected created output: %+v", created.Value)

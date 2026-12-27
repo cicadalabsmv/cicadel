@@ -133,7 +133,13 @@ func Build(ctx context.Context, args ...string) (management.Manager,func(),error
  routes,err:=RootURLsWithDeps(deps);if err!=nil{close();return management.Manager{},nil,err}
  routes=appendUnmountedAPIRoutes(routes,installed,apiRegistry)
  adminApp:=adminSite.App()
- app,err:=cicadel.New(s,append([]cicadel.App{{Name:"project",Subscriptions:Subscriptions(),Routes:routes,Static:StaticFiles()},{Name:"htmx",Static:htmx.Static()},auth,adminApp},installed...),append(GlobalMiddleware(s, logs),messages.Middleware)...);if err!=nil{close();return management.Manager{},nil,err}
+ // Require an authenticated user on every matched route by default.
+ // Wrap intentionally public routes with urls.LoginNotRequired(...) in
+ // project/urls.go or your app's routes. Remove browser.LoginRequiredMiddleware
+ // below to disable global login enforcement cleanly (accounts, admin, flash,
+ // and /api/v1/ retain their own middleware and authentication checks).
+ middleware:=append(GlobalMiddleware(s, logs),messages.Middleware,browser.LoginRequiredMiddleware("/accounts/login"))
+ app,err:=cicadel.New(s,append([]cicadel.App{{Name:"project",Subscriptions:Subscriptions(),Routes:routes,Static:StaticFiles()},{Name:"htmx",Static:htmx.Static()},auth,adminApp},installed...),middleware...);if err!=nil{close();return management.Manager{},nil,err}
  commands:=AccountCommandsWithAPI(service,app,apiRegistry)
  // Keep projects using an earlier independently pinned accounts module buildable.
  if provider,ok:=any(browser).(interface{DevSessionCommand(cicadelsettings.Settings,io.Writer)cicadel.Command});ok{

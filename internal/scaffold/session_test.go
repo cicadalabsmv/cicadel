@@ -62,13 +62,13 @@ func TestBuildWiresCSRFTrustedOriginsAndHTMXStatic(t *testing.T){
    Name:"probe",
    Middleware:[]cicadel.Middleware{deps.Sessions.CSRF},
    Routes:[]urls.Route{
-    urls.Path("GET","/probe/token","probe:token",func(w http.ResponseWriter,r *http.Request){
+    urls.LoginNotRequired(urls.Path("GET","/probe/token","probe:token",func(w http.ResponseWriter,r *http.Request){
      csrfToken=deps.Sessions.CSRFToken(r.Context())
      w.WriteHeader(http.StatusOK)
-    }),
-    urls.Path("POST","/probe/act","probe:act",func(w http.ResponseWriter,r *http.Request){
+    })),
+    urls.LoginNotRequired(urls.Path("POST","/probe/act","probe:act",func(w http.ResponseWriter,r *http.Request){
      w.WriteHeader(http.StatusNoContent)
-    }),
+    })),
    },
   }
   return append(base,probe),nil

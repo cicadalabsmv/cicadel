@@ -75,14 +75,27 @@ the mail settings above are configured. New users remain inactive until they
 open the emailed link and enter the password they registered with. Registering
 an address that already has an account emails its holder a notice instead.
 Email content is editable in `project/accounts.go`.
-The project owns object permissions. Other apps
-can use `browser.Middleware` and `browser.RequireLogin`; HTMLApp already owns
-these protections for the account routes. Do not double-wrap them.
-CSRF is checked only on routes wrapped by `browser.Middleware`: the account and
-admin pages by default. Add `browser.Middleware` to the `Middleware` of each app
-whose routes change data for a signed-in browser user, and put the token from
-`sessions.CSRFToken` in a hidden `csrf_token` field. Bearer-token `/api/v1/`
-routes need no CSRF token.
+The project owns object permissions. `project/application.go` installs
+`browser.LoginRequiredMiddleware("/accounts/login")` globally by default, so
+every matched route requires an authenticated user unless explicitly marked
+with `urls.LoginNotRequired(...)` (or `urls.LoginNotRequiredRoutes(...)`).
+Built-in anonymous account routes (`/accounts/login`, `/accounts/recover`,
+`/accounts/reset`, registration/verification, email confirmation, and OIDC
+sign-in/callback), `/static/...` assets, and `/api/v1/` routes (which enforce
+their own fail-closed JSON 401/403 authentication) work out of the box, while
+unmatched 404/405 requests fall through to the router's error handlers. Run
+`go run manage.go routes --json` to audit every route's `login_not_required`
+flag. To disable global login enforcement, remove
+`browser.LoginRequiredMiddleware("/accounts/login")` from `project/application.go`;
+`/accounts`, `/admin/`, `flash`, and `/api/v1/` retain their own protections.
+
+Other apps can use `browser.Middleware` (idempotent alongside
+`LoginRequiredMiddleware`) and `browser.RequireLogin`; HTMLApp already owns
+these protections for the account routes. CSRF is checked only on routes
+wrapped by `browser.Middleware`: the account and admin pages by default. Add
+`browser.Middleware` to the `Middleware` of each app whose routes change data
+for a signed-in browser user, and put the token from `sessions.CSRFToken` in a
+hidden `csrf_token` field. Bearer-token `/api/v1/` routes need no CSRF token.
 
 Install the pinned CSS compiler once with `go tool cicadel ui css install`. After
 editing components or styles run `go tool cicadel ui build` and

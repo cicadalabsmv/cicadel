@@ -68,9 +68,10 @@ func TestAccountsStarterWorkflow(t *testing.T){
  if cookies:=login.Values("Set-Cookie");len(cookies)!=1{t.Fatal("login session cookies",cookies)}
  status,home,homeHeaders:=request("GET","/",nil);if status!=200||!strings.Contains(home,"Application started.")||strings.Contains(home,"aria-label=\"Messages\"")||homeHeaders.Get("Vary")!="Cookie"{t.Fatal(status,homeHeaders,home)}
  status,body,_:=request("GET","/accounts",nil);if status!=200||!strings.Contains(body,"owner@example.com"){t.Fatal(status,body)}
- // The admin site is installed: plain users are refused, anonymous visitors sign in first.
+ // The admin site and starter root are protected by default: plain users are refused admin, anonymous visitors sign in first.
  if status,_,_:=request("GET","/admin/",nil);status!=403{t.Fatal("non-staff admin",status)}
- anonymous:=&http.Client{Transport:client.Transport,CheckRedirect:client.CheckRedirect};res,err:=anonymous.Get(server.URL+"/admin/");if err!=nil{t.Fatal(err)};res.Body.Close();if res.StatusCode!=303||res.Header.Get("Location")!="/accounts/login?next=%2Fadmin%2F"{t.Fatal("anonymous admin",res.StatusCode,res.Header.Get("Location"))}
+ anonymous:=&http.Client{Transport:client.Transport,CheckRedirect:client.CheckRedirect};res,err:=anonymous.Get(server.URL+"/");if err!=nil{t.Fatal(err)};res.Body.Close();if res.StatusCode!=303||res.Header.Get("Location")!="/accounts/login"{t.Fatal("anonymous home",res.StatusCode,res.Header.Get("Location"))}
+ res,err=anonymous.Get(server.URL+"/admin/");if err!=nil{t.Fatal(err)};res.Body.Close();if res.StatusCode!=303||res.Header.Get("Location")!="/accounts/login?next=%2Fadmin%2F"{t.Fatal("anonymous admin",res.StatusCode,res.Header.Get("Location"))}
  staffJar,_:=cookiejar.New(nil);staff:=&http.Client{Transport:client.Transport,Jar:staffJar,CheckRedirect:client.CheckRedirect}
  staffGet:=func(path string)(int,string){t.Helper();res,err:=staff.Get(server.URL+path);if err!=nil{t.Fatal(err)};defer res.Body.Close();data,_:=io.ReadAll(res.Body);return res.StatusCode,string(data)}
  _,loginPage:=staffGet("/accounts/login");staffToken:=regexp.MustCompile(` + "`" + `name="csrf_token" value="([a-f0-9]+)"` + "`" + `).FindStringSubmatch(loginPage)

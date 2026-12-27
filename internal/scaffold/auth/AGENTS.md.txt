@@ -52,7 +52,7 @@ go tool cicadel verify --json                     # Unified verification gate (U
 1. **Generate first, batch edits.** Always scaffold with `startapp --crud`/`--fullstack` or `generate crud`/`component`/`page` first, then batch targeted edits to domain logic, policies, and `.templ` markup.
 2. **Never edit generated UI artifacts.** Do not edit `*_templ.go` or `project/static/app.css`. Edit `.templ` and `project/styles/input.css`, then run `go tool cicadel ui build` and `go tool cicadel ui check --json`.
 3. **Never use `AutoMigrate`.** Register models with `cicadel.ModelOf[T]` in `Models()`, generate migrations with `makemigrations`, review the SQL, and apply with `migrate`.
-4. **Fail closed with explicit `Scope` + `Authorize`.** Every `views`, `admin`, and `api` handler/resource must declare explicit tenant/owner scoping (`Scope`) and authorization (`Authorize` / object policy). Never default to allow-all.
+4. **Fail closed with explicit auth, `Scope` + `Authorize`.** `project/application.go` enables `browser.LoginRequiredMiddleware("/accounts/login")` by default so every route requires login; opt intentionally public routes out with `urls.LoginNotRequired(...)` (or remove that line to disable global enforcement). Every `views`, `admin`, and `api` handler/resource must also declare explicit tenant/owner scoping (`Scope`) and authorization (`Authorize` / object policy). Never default to allow-all.
 5. **Enforce CSRF and transactions.** Wrap browser mutation routes with `browser.Middleware`, render `sessions.CSRFToken` in a hidden `csrf_token` field on POST forms, and wrap multi-step writes in `database.Atomic`.
 6. **Respect `.templ` & Tailwind rules.** Write complete literal Tailwind classes (never concatenate class names in Go), avoid inline `style="..."` or `<script>`, and avoid decorative uppercase eyebrow/kicker subtext above headings (let headings carry hierarchy directly).
 7. **Commit authored and generated files together.** Always commit `.templ`, `*_templ.go`, `project/static/app.css`, and `migrations/` together. Never commit `.env` or secrets.
@@ -73,7 +73,7 @@ go tool cicadel verify --json                     # Unified verification gate (U
   - In offline commands (`routes`, `describe`, `openapi`, `makemigrations`, `check --skip-db`), `DB`, `Accounts`, `Browser`, `Sessions`, and `Admin` are `nil`; `views.NewResource` still builds routes/OpenAPI schemas and fails closed with HTTP `503` if served.
 - **Wiring entrypoints:**
   - `project/apps.go`: `InstalledAppsWithDeps(deps Deps) ([]cicadel.App, error)` — single-point app, admin (`deps.Admin`), and API (`deps.API`) registration.
-  - `project/urls.go`: `RootURLsWithDeps(deps Deps) ([]urls.Route, error)` — root/dashboard routes and `/api/v1/openapi.json` + `/api/v1/docs/`.
+  - `project/urls.go`: `RootURLsWithDeps(deps Deps) ([]urls.Route, error)` — root/dashboard routes and `/api/v1/openapi.json` + `/api/v1/docs/` (all protected by default; wrap public routes with `urls.LoginNotRequired(...)`, audited via `manage.go routes --json`).
   - `project/api.go`: `APIOptions() api.OpenAPIOptions` — OpenAPI metadata (`Title`, `Version`, `Prefix: "/api/v1/"`, `EnableUI`).
 - **Sessions (`deps.Sessions` `*security.Sessions`, embeds `*scs.SessionManager`):**
   - Carts/flash/state: `Get(ctx, key)`, `Put(ctx, key, val)`, `Remove(ctx, key)`, `GetString(ctx, key)`, `GetInt(ctx, key)`, `PopString(ctx, key)`.

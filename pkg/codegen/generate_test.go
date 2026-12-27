@@ -415,6 +415,12 @@ func TestGenerateComponentAndPageOptions(t *testing.T) {
 		if !strings.Contains(string(pageGoBytes), `w.Header().Set("Cache-Control", "no-store")`) {
 			t.Errorf("generated %s page handler missing Cache-Control: no-store:\n%s", shell, string(pageGoBytes))
 		}
+		if !strings.Contains(string(pageGoBytes), `urls.LoginNotRequired`) {
+			t.Errorf("generated %s page route missing LoginNotRequired comment:\n%s", shell, string(pageGoBytes))
+		}
+		if len(rep.EditGuide) == 0 || !strings.Contains(rep.EditGuide[0].Instruction, "urls.LoginNotRequired") {
+			t.Errorf("generated %s page edit guide missing urls.LoginNotRequired hint: %+v", shell, rep.EditGuide)
+		}
 		pageTestPath := filepath.Join(root, "apps", "books", "page_home_"+shell+"_test.go")
 		pageTestBytes, err := os.ReadFile(pageTestPath)
 		if err != nil {

@@ -99,7 +99,7 @@ res, err := views.NewResource(views.ResourceConfig[Task]{
 })
 ```
 
-Wrap `res.Routes()` with `deps.Browser.Middleware` (setting `LoginURL` + `IsAuthenticated` on `ResourceConfig` redirects anonymous visitors to `/accounts/login`, or wrap with `deps.Browser.LoginRequired("/accounts/login")`).
+Starter projects install `browser.LoginRequiredMiddleware("/accounts/login")` globally so every matched route requires authentication by default (wrap intentionally public routes with `urls.LoginNotRequired(...)`). Wrap `res.Routes()` with `deps.Browser.Middleware` for CSRF protection on browser form mutations (it composes idempotently with global `LoginRequiredMiddleware`); setting `LoginURL` + `IsAuthenticated` on `ResourceConfig` also keeps redirect behavior intact if global login enforcement is disabled.
 
 ## 2. JSON API (`api.Resource` & `api.RegisterWebResource`)
 
