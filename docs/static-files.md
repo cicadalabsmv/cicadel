@@ -233,7 +233,7 @@ download Chrome DevTools or Excel dependencies. Add the module at your framework
 version, then import the packages you need:
 
 ```sh
-go get github.com/cicadalabsmv/cicadel/contrib/docgen@v0.1.1
+go get github.com/cicadalabsmv/cicadel/contrib/docgen@v0.1.2
 ```
 
 Each is a separate package, so its dependency is linked only when you import it.

@@ -38,7 +38,7 @@ var authStarter embed.FS
 
 // defaultModuleVersion pins the independently packaged core capabilities.
 // Release updates keep these modules and their tested framework API together.
-const defaultModuleVersion = "v0.1.1"
+const defaultModuleVersion = "v0.1.2"
 
 // defaultFrameworkVersion is the fallback when the CLI has no build information.
 // It follows the release so the generated go.mod never names an older framework.

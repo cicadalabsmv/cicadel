@@ -19,7 +19,7 @@ The repository has exactly nine root directories:
 - `cmd/cicadel/` — the `cicadel` CLI entrypoint
 - `contrib/` — standalone Go modules sharing `go.work`: `accounts`, `docgen`,
   `formsets`, `migrations`, `querygen`, `s3`
-- `docs/` — public guides, internals, references, and portable agent skills in
+- `docs/` — public guides, references, and portable agent skills in
   `docs/skills/`
 - `examples/` — sample applications and the independent `component-library`
   module

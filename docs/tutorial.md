@@ -8,7 +8,7 @@ development and tests; PostgreSQL 18 is supported for production and full
 feature parity.
 
 > [!NOTE]
-> This tutorial uses the current release, v0.1.1. Released APIs follow the
+> This tutorial uses the current release, v0.1.2. Released APIs follow the
 > [stability guarantee](releases.md#stability-guarantee). See
 > [what is included](releases.md#is-cicadel-ready-to-use). To confirm the newest
 > tag, see [find the latest release](releases.md#find-the-latest-release).
@@ -35,7 +35,7 @@ the documentation version selector.
 Run these commands from the directory that will contain `myapp`:
 
 ```sh
-go run github.com/cicadalabsmv/cicadel/cmd/cicadel@v0.1.1 startproject myapp example.com/myapp
+go run github.com/cicadalabsmv/cicadel/cmd/cicadel@v0.1.2 startproject myapp example.com/myapp
 cd myapp
 go mod tidy
 createdb myapp
@@ -83,7 +83,7 @@ Open `http://127.0.0.1:8000`. Stop the server with Ctrl-C before you continue.
 - **Project CLI.** Inside the project, `go tool cicadel` runs that project's CLI.
 
 > [!TIP]
-> To follow the development branch instead, use `@main` in place of `@v0.1.1` and
+> To follow the development branch instead, use `@main` in place of `@v0.1.2` and
 > read the **dev** documentation. See [install a release](releases.md#install-a-release).
 
 ## Add and register an app

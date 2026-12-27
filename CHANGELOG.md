@@ -5,6 +5,11 @@ All notable changes to Cicadel are documented in this file.
 Releases follow [semantic versioning](https://semver.org/) and the
 [stability guarantee](docs/releases.md#stability-guarantee).
 
+## v0.1.2 — 2026-12-28
+
+- **Documentation cleanup:** Removed internal pre-release planning and implementation reports under `docs/internals/` and updated repository and website version-test fixtures accordingly.
+- **Scrubbed stale pre-release references:** Removed obsolete internal tracker IDs, acceptance checklists, and pre-public version numbers from guides, contrib READMEs, and benchmark documentation.
+
 ## v0.1.1 — 2026-12-27
 
 - **Authentication by default (#115):** Added `(*accounts.Browser).LoginRequiredMiddleware`, `urls.LoginNotRequired` / `urls.LoginNotRequiredRoutes`, `(*urls.Router).Match`, and `login_not_required` in `manage.go routes` / `describe --json`; enabled `LoginRequiredMiddleware` by default in `cicadel startproject` with one-line disable support, explicit opt-outs on anonymous `contrib/accounts` endpoints, idempotent `Browser.Middleware`, and preserved `pkg/api` / static asset / 404 behavior.

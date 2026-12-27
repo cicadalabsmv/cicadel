@@ -615,9 +615,6 @@ The starter, the articles list/detail/login/edit pages and the catalog/admin pag
 use these compiled components. Their authorization, ownership filtering, CSRF and
 persistence paths are unchanged. Real PostgreSQL HTTP regression tests verify them.
 
-FORM-01 is still Partial. Richer typed binding, validators, widgets and ModelForms
-are separate work. The broader administration battery is not completed here either.
-
 Application UI uses compiled `.templ` components. Template strings, global
 definitions and `template.HTML` are not component content. Follow the
 [component authoring guide](component-authoring.md).
@@ -630,26 +627,3 @@ REST/JSON handlers for API clients.
 To load the embedded runtime, pass `htmx.Script()` to the standard page layout's
 `Scripts` slot and mount `htmx.Handler()`. No CDN, npm or deployment-time asset
 collection is required.
-
-## Acceptance checklist
-
-These checks cover the initial server component contract on this page, not
-upstream templ features Cicadel excludes.
-
-- [x] Syntax, layout, Go compiler and runtime API, props, explicit slots and scope.
-- [x] Deterministic generated artifacts and source diagnostics. Unknown components,
-  invalid nesting or context, and incompatible props or slots are rejected.
-- [x] Typed props, required validation, defaults, explicit dependencies, children,
-  named slots, nesting, conditionals, collections and reusable layouts.
-- [x] Safe forwarding and merging, and contextual escaping, including malicious inputs.
-- [x] Accessible reusable form components and explicit CSRF integration.
-- [x] Package namespaces, collision checks, exact compatible overrides, required
-  embedded assets, app dependency versions and component contract versions.
-- [x] Development regeneration and restart, nested render stacks, stale checks and
-  production registry validation without JavaScript tooling.
-- [x] Buffered HTTP failures, committed write errors, concurrency, cancellation,
-  recursion bounds, output limits and request-owned buffers.
-- [x] Starter, articles and catalog/admin pages built from reusable components.
-- [x] An independent library installed into a generated app with typed props,
-  children, named slots, an explicit override, security and isolation tests, and
-  production checks.

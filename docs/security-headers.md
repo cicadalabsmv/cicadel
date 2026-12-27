@@ -124,7 +124,8 @@ Check the scheme in handlers with `security.IsHTTPS(r)`.
 
 ## Existing projects
 
-Projects generated before v0.2.1 keep their behavior. To upgrade:
+Existing projects without trusted proxy settings keep their current behavior. To
+enable them:
 
 1. Add the two settings lines above to `project/settings/settings.go`.
 2. Set `CICADEL_TRUSTED_PROXIES`.

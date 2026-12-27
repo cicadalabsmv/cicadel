@@ -28,14 +28,14 @@ Cicadel is a full-stack Go web framework with Django's app layout, a typed compo
 - **Compiled Go speed.** On our 1-vCPU PostgreSQL JSON API benchmark, Cicadel reached `8,547 req/s` with default settings (6.1×) and `11,218 req/s` tuned (8.0×), compared to `1,396 req/s` for vanilla Django ([Benchmarks](docs/benchmarks.md)).
 - **SQLite for development, PostgreSQL for production.** Running `go test ./...` uses temporary SQLite files automatically with no database setup required. PostgreSQL 14 and newer is supported for production (`pgsearch` and River jobs require PostgreSQL).
 
-The current release is **v0.1.1**, which follows our [stability guarantee](docs/releases.md#stability-guarantee).
+The current release is **v0.1.2**, which follows our [stability guarantee](docs/releases.md#stability-guarantee).
 
 ## Quick start
 
 Cicadel requires **Go 1.26.12+**.
 
 ```sh
-go run github.com/cicadalabsmv/cicadel/cmd/cicadel@v0.1.1 startproject myapp example.com/myapp
+go run github.com/cicadalabsmv/cicadel/cmd/cicadel@v0.1.2 startproject myapp example.com/myapp
 cd myapp && go mod tidy && cp .env.example .env
 go tool cicadel secretkey            # add to .env along with DATABASE_URL (SQLite or PostgreSQL)
 go run manage.go migrate

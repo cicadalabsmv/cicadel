@@ -7,7 +7,7 @@ reports. Re-run it before quoting the numbers, and update them here when they mo
 
 | | Cicadel | Django |
 | --- | --- | --- |
-| Version | v0.2.6 standard project (`startproject`) | Django 6.1.3, Python 3.14, gunicorn 27.0.0 |
+| Version | v0.1.x standard project (`startproject`) | Django 6.1.3, Python 3.14, gunicorn 27.0.0 |
 | Features on | accounts, sessions, CSRF, security headers, migrations, components, JSON request logging | default `startproject` apps and middleware (auth, sessions, CSRF, messages, admin) |
 | Database | PostgreSQL 18 | PostgreSQL 18 via psycopg 3 |
 | Page | `/`: the starter home component with a hashed stylesheet | `/`: a template with a static stylesheet and a CSRF token |

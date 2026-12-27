@@ -625,7 +625,7 @@ fail while children exist. A GORM `Preload` resolves the relation for reads, but
 does not decide the database deletion rule. `database.Classify` reports both a
 missing parent (`23503`) and a restricted parent deletion (`23001`) as
 `ErrForeignKeyViolation`. Delete or reassign dependent children before retrying
-the parent deletion. The [DB-01 conformance test](../pkg/database/model_contract_test.go)
+the parent deletion. The [model contract conformance test](../pkg/database/model_contract_test.go)
 checks this path along with unique/check constraints and a relation index on
 PostgreSQL 18.
 

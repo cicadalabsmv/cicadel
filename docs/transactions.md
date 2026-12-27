@@ -77,7 +77,7 @@ These saves already run through `database.Atomic`:
 
 - model form saves (`Bound.Create` and `Update`),
 - administration saves,
-- formset saves (from v0.2.4),
+- formset saves,
 - account service operations in `contrib/accounts`.
 
 So a model-form hook can register directly:

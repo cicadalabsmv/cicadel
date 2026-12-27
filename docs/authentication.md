@@ -835,7 +835,7 @@ object adapter.
 `accounts.Service.APIBearer()` adapts account bearer sessions and named API
 tokens to the `api` registry. `Browser.APICookie()` adapts a browser session
 with framework CSRF protection on unsafe requests. Install the session loader
-outside the router. For protected resources, configure an AUTH-04 permission,
+outside the router. For protected resources, configure a permission,
 object policy and list query restriction; denied objects return 404. The
 [API framework guide](api-framework.md#authentication-and-authorization)
 shows the route contract, scope rules, management APIs and token command.

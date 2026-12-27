@@ -1,15 +1,9 @@
 # Formsets
 
-Core FORM-03 battery for bounded collections of model forms and atomic inline
-related-object editing. PostgreSQL 18 and GORM are supported. This is a separate
-Go module, using experimental Cicadel app API 1 and the new `forms/model` API.
-The declared app version is `v0.1.0`; no published module release is claimed.
-
-For local development, require `github.com/cicadalabsmv/cicadel/contrib/formsets v0.0.0`
-and replace it with this directory; also replace the framework module with the
-repository root. Go does not inherit a dependency's replace directives. Consumers
-must pin a real framework/module release once published. The generated consumer
-test verifies local source integration, not remote versioned installation.
+First-party module for bounded collections of model forms and atomic inline
+related-object editing. PostgreSQL 18, pure-Go SQLite, and GORM are supported.
+This is a separate Go module implementing Cicadel app API 1 and building on
+`pkg/forms/model`, released alongside the framework at the same version.
 
 Standard projects register `formsets.App()` in `project/apps.go` for inventory
 and provider validation. Retain this entry when adding local apps. The package owns no routes, schemas, assets, workers or migrations;

@@ -261,7 +261,7 @@ CSRF to every unsafe request.
 
 Protected resources require an object decision and a list query restriction:
 `Resource.ObjectPolicy` checks retrieved, updated and deleted objects; use
-`accounts.APIObjectPolicy` to adapt an AUTH-04 policy. the
+`accounts.APIObjectPolicy` to adapt an accounts object policy. The
 `ObjectScope` function filters list queries before counting or cursor paging.
 The policy receives the route's permission. A denied object returns 404 across
 retrieve, update and delete to avoid revealing its existence. A protected

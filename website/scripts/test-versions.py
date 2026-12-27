@@ -61,8 +61,8 @@ with tempfile.TemporaryDirectory(prefix='cicadel-docs-versions-') as tmp:
         framework = (public / version / 'framework/llms.txt').read_text()
         assert 'sources/docs/reference/forms.md' in index
         assert 'sources/docs/reference/forms.md' not in framework
-        assert 'sources/docs/internals/cache-implementation.md' in framework
-        assert 'sources/docs/internals/cache-implementation.md' not in index
+        assert 'sources/website/README.md' in framework
+        assert 'sources/website/README.md' not in index
         agent = (public / version / 'intro/ai/index.md').read_text()
         assert f'https://cicadel.dev/en/{version}/llms.txt' in agent
         if not expected: assert '/en/dev/llms.txt' not in agent
