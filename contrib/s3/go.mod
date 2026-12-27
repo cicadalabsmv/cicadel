@@ -3,7 +3,7 @@ module github.com/cicadalabsmv/cicadel/contrib/s3
 go 1.26.12
 
 require (
-	github.com/cicadalabsmv/cicadel v0.1.1
+	github.com/cicadalabsmv/cicadel v0.1.2
 	github.com/johannesboyne/gofakes3 v1.2.0
 	github.com/minio/minio-go/v7 v7.4.1
 )

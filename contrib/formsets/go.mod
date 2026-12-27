@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/a-h/templ v0.3.1100
-	github.com/cicadalabsmv/cicadel v0.1.1
+	github.com/cicadalabsmv/cicadel v0.1.2
 	golang.org/x/mod v0.42.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
@@ -15,8 +15,8 @@ require (
 	github.com/alexedwards/scs/goredisstore v0.0.0-20251002162104-209de6e426de // indirect
 	github.com/alexedwards/scs/v2 v2.9.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.1 // indirect
-	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.1 // indirect
+	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.2 // indirect
+	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-sql-driver/mysql v1.10.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect

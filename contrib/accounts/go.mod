@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/a-h/templ v0.3.1100
 	github.com/alexedwards/scs/v2 v2.9.0
-	github.com/cicadalabsmv/cicadel v0.1.1
+	github.com/cicadalabsmv/cicadel v0.1.2
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/go-jose/go-jose/v4 v4.1.5
 	github.com/jackc/pgx/v5 v5.11.0
@@ -22,8 +22,8 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/alexedwards/scs/goredisstore v0.0.0-20251002162104-209de6e426de // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.1 // indirect
-	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.1 // indirect
+	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.2 // indirect
+	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-sql-driver/mysql v1.10.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect

@@ -12,11 +12,11 @@ use (
 )
 
 replace (
-	github.com/cicadalabsmv/cicadel v0.1.1 => .
-	github.com/cicadalabsmv/cicadel/contrib/accounts v0.1.1 => ./contrib/accounts
-	github.com/cicadalabsmv/cicadel/contrib/docgen v0.1.1 => ./contrib/docgen
-	github.com/cicadalabsmv/cicadel/contrib/formsets v0.1.1 => ./contrib/formsets
-	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.1 => ./contrib/migrations
-	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.1 => ./contrib/querygen
-	github.com/cicadalabsmv/cicadel/contrib/s3 v0.1.1 => ./contrib/s3
+	github.com/cicadalabsmv/cicadel v0.1.2 => .
+	github.com/cicadalabsmv/cicadel/contrib/accounts v0.1.2 => ./contrib/accounts
+	github.com/cicadalabsmv/cicadel/contrib/docgen v0.1.2 => ./contrib/docgen
+	github.com/cicadalabsmv/cicadel/contrib/formsets v0.1.2 => ./contrib/formsets
+	github.com/cicadalabsmv/cicadel/contrib/migrations v0.1.2 => ./contrib/migrations
+	github.com/cicadalabsmv/cicadel/contrib/querygen v0.1.2 => ./contrib/querygen
+	github.com/cicadalabsmv/cicadel/contrib/s3 v0.1.2 => ./contrib/s3
 )
