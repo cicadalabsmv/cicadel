@@ -26,7 +26,7 @@ var rootFiles = []string{
 
 // New packages belong under existing directories.
 var rootDirs = []string{
-	".github", "benchmarks", "cmd", "contrib", "docs", "examples", "internal", "pkg", "website",
+	".github", "agentdocs", "benchmarks", "cmd", "contrib", "docs", "examples", "internal", "pkg", "website",
 }
 
 // Legacy root middleware shim paths removed in favor of pkg/middleware/<name>.
@@ -35,8 +35,9 @@ var legacyMiddlewareShims = []string{"bodylimit", "canonical", "compress", "cors
 // Markdown allowed at the repository root.
 var rootMarkdown = []string{"AGENTS.md", "CHANGELOG.md", "CLAUDE.md", "README.md", "SECURITY.md"}
 
-// Existing module documents outside docs/. Do not add to this list: put new
-// documents in docs/ or a README.md.
+// Existing module documents outside agentdocs/ and docs/. Do not add to this
+// list: put agent-authored notes/nuances in agentdocs/, public guides in docs/,
+// or directory overviews in README.md.
 var extraMarkdown = []string{}
 
 // Placeholder user names that documentation and tests may use in example paths.
@@ -197,7 +198,7 @@ func TestRootLayoutHygiene(t *testing.T) {
 		hint := "move it into an existing directory"
 		switch {
 		case strings.HasSuffix(strings.ToLower(name), ".md"):
-			hint = "put guides in docs/"
+			hint = "put agent-authored notes/nuances in agentdocs/ or public guides in docs/"
 		case strings.HasSuffix(name, "_test.go"):
 			hint = "put blackbox tests of package cicadel in internal/cicadeltest/; tests that need unexported symbols go in cicadel_test.go"
 		case strings.HasSuffix(name, ".go"):
@@ -246,7 +247,8 @@ func TestMiddlewareLayout(t *testing.T) {
 }
 
 // TestMarkdownPlacement keeps Markdown in its designated places: the standard
-// root documents, README.md files, and docs/ (including docs/skills/).
+// root documents, README.md files, agentdocs/ (agent-authored notes, codebase
+// nuances, playbooks, workflow catalogs), and docs/ (public guides and skills).
 func TestMarkdownPlacement(t *testing.T) {
 	_, files := repoFiles(t)
 	for _, name := range files {
@@ -257,13 +259,14 @@ func TestMarkdownPlacement(t *testing.T) {
 		switch {
 		case !strings.Contains(name, "/"):
 			if !slices.Contains(rootMarkdown, name) {
-				t.Errorf("%s: only %s may sit at the repository root; move guides to docs/", name, strings.Join(rootMarkdown, ", "))
+				t.Errorf("%s: only %s may sit at the repository root; move agent notes to agentdocs/ or public guides to docs/", name, strings.Join(rootMarkdown, ", "))
 			}
 		case path.Base(name) == "README.md",
+			strings.HasPrefix(name, "agentdocs/"),
 			strings.HasPrefix(name, "docs/"),
 			slices.Contains(extraMarkdown, name):
 		default:
-			t.Errorf("%s: Markdown outside docs/; move it to docs/ or make it the directory's README.md", name)
+			t.Errorf("%s: Markdown outside agentdocs/ or docs/; move agent notes to agentdocs/, public guides to docs/, or make it the directory's README.md", name)
 		}
 	}
 }

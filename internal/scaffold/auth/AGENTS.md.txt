@@ -24,6 +24,7 @@ Check `docs/skills/cicadel-workflow/SKILL.md` and `docs/skills/cicadel-component
 - `project/` — project composition: `application.go` (`Build`), `application_test.go` (starter smoke test), `deps.go` (`Deps`), `apps.go` (`InstalledAppsWithDeps`, `InstalledApps`), `urls.go` (`RootURLsWithDeps`, `RootURLs`), `accounts.go`, `admin.go`, `api.go`, `errors.go`, `logging.go`, `migrations.go`, `events.go`, `settings/`.
 - `project/styles/input.css` & `project/static/app.css` — Tailwind v4 input and compiled output (`ui.css.json`).
 - `apps/<name>/` — application packages (`models.go`, `views.go`, `urls.go`, `app.go`, `migrations/`, `static/`, `*_test.go`). Batch reads/writes across these files instead of inspecting one file per turn.
+- `agentdocs/` — agent-authored Markdown docs (codebase nuances, plans, audits, and workflow/requirement catalogs such as `agentdocs/workflows/{role}.md`); keep `docs/` for end-user or site documentation.
 - `DESIGN.md`, `TESTING.md` & `.env.example` — UI design standards, testing conventions, and documented env vars.
 
 ## Essential commands
@@ -56,6 +57,7 @@ go tool cicadel verify --json                     # Unified verification gate (U
 5. **Enforce CSRF and transactions.** Wrap browser mutation routes with `browser.Middleware`, render `sessions.CSRFToken` in a hidden `csrf_token` field on POST forms, and wrap multi-step writes in `database.Atomic`.
 6. **Follow `DESIGN.md` and `.templ`/Tailwind rules.** Design screens around user tasks, honest status signals, concrete copy, and accessible interactions (`DESIGN.md` / `go tool cicadel docs design`). Write complete literal Tailwind classes (never concatenate class names in Go), avoid inline `style="..."` or `<script>`, and avoid decorative uppercase eyebrow/kicker subtext above headings.
 7. **Commit authored and generated files together.** Always commit `.templ`, `*_templ.go`, `project/static/app.css`, and `migrations/` together. Never commit `.env` or secrets.
+8. **Put agent-authored Markdown in `agentdocs/`.** Create any agent notes, codebase nuances, plans, audits, or workflow/requirement catalogs under `agentdocs/` (see `agentdocs/README.md`). Reserve `docs/` for user-facing product or site documentation without internal agent nuances.
 
 ## Adding a model-backed feature
 

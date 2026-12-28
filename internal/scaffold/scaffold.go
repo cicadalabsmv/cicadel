@@ -415,6 +415,11 @@ func TestHome(t *testing.T){t.Parallel();routes,err:=RootURLs();if err!=nil{t.Fa
 			}
 			files[doc] = strings.ReplaceAll(string(docData), "CICADEL_VERSION_PIN", versionPinSummary())
 		}
+		agentDocsReadme, err := authStarter.ReadFile("auth/agentdocs-README.md.txt")
+		if err != nil {
+			return err
+		}
+		files["agentdocs/README.md"] = string(agentDocsReadme)
 		files["go.mod"] += "\nrequire (\n github.com/cicadalabsmv/cicadel " + frameworkVersion() + "\n"
 		for _, name := range []string{"accounts", "formsets", "migrations", "querygen"} {
 			files["go.mod"] += " github.com/cicadalabsmv/cicadel/contrib/" + name + " " + defaultModuleVersion + "\n"

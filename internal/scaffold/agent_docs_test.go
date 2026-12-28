@@ -52,6 +52,8 @@ func TestGeneratedAgentGuidesAndOfflineDocs(t *testing.T) {
 		"AutoMigrate",
 		"Scope",
 		"Authorize",
+		"agentdocs/",
+		"agentdocs/README.md",
 	} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("generated AGENTS.md missing %q", want)
@@ -64,6 +66,22 @@ func TestGeneratedAgentGuidesAndOfflineDocs(t *testing.T) {
 	}
 	if !strings.Contains(string(claudeBytes), "@AGENTS.md") {
 		t.Errorf("generated CLAUDE.md must point to @AGENTS.md; got %q", string(claudeBytes))
+	}
+
+	agentDocsBytes, err := os.ReadFile(filepath.Join(dest, "agentdocs", "README.md"))
+	if err != nil {
+		t.Fatalf("read agentdocs/README.md: %v", err)
+	}
+	agentDocs := string(agentDocsBytes)
+	for _, want := range []string{
+		"# Agent Documentation (`agentdocs/`)",
+		"example.com/agentapp",
+		"agentdocs/workflows/{role}.md",
+		"`docs/`",
+	} {
+		if !strings.Contains(agentDocs, want) {
+			t.Errorf("generated agentdocs/README.md missing %q", want)
+		}
 	}
 
 	designBytes, err := os.ReadFile(filepath.Join(dest, "DESIGN.md"))

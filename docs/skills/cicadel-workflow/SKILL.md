@@ -10,7 +10,7 @@ Deliver working Go, `.templ`, Tailwind CSS, recorded migrations, and passing `ap
 
 ## 1. Inspect the project and pinned docs first
 
-Read `AGENTS.md`, `DESIGN.md`, `go.mod`, and the concise codegen cookbook (`docs/codegen-cookbook.md`, via `go tool cicadel docs codegen`) to confirm the pinned Cicadel version, UI standards, and canonical APIs. Never guess APIs or rely on stale web memory—inspect the running project and offline framework docs directly:
+Read `AGENTS.md`, `agentdocs/README.md` (if present), `DESIGN.md`, `go.mod`, and the concise codegen cookbook (`docs/codegen-cookbook.md`, via `go tool cicadel docs codegen`) to confirm the pinned Cicadel version, UI standards, and canonical APIs. Place any new agent-authored Markdown files (codebase nuances, plans, audits, and workflow/requirement catalogs such as `agentdocs/workflows/{role}.md`) inside `agentdocs/`, keeping `docs/` for user-facing or site documentation. Never guess APIs or rely on stale web memory—inspect the running project and offline framework docs directly:
 
 ```sh
 go tool cicadel docs codegen

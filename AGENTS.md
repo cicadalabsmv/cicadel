@@ -12,14 +12,19 @@ Root `package cicadel` lives in `application.go`, `apps.go`, and `checks.go`,
 with unexported-symbol tests in `cicadel_test.go`. Do not add root directories
 or extra root Markdown files; `internal/repocheck` enforces this layout.
 
-The repository has exactly nine root directories:
+The repository has exactly ten root directories:
 
 - `.github/` — CI, module, docs, and release workflows
+- `agentdocs/` — agent-authored Markdown documents, framework development
+  processes, codebase nuances, plans, and internal playbooks/catalogs (see
+  [agentdocs/README.md](agentdocs/README.md) and
+  [agentdocs/codebase-nuances.md](agentdocs/codebase-nuances.md))
 - `benchmarks/` — performance and codegen benchmark suites
 - `cmd/cicadel/` — the `cicadel` CLI entrypoint
 - `contrib/` — standalone Go modules sharing `go.work`: `accounts`, `docgen`,
   `formsets`, `migrations`, `querygen`, `s3`
-- `docs/` — public guides, references, and portable agent skills in
+- `docs/` — public user-facing framework documentation (published via
+  `website/` and embedded by `docs/embed.go`) and portable agent skills in
   `docs/skills/`
 - `examples/` — sample applications and the independent `component-library`
   module
@@ -37,6 +42,22 @@ The repository has exactly nine root directories:
 Only `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `README.md`, and `SECURITY.md`
 belong at the repository root as Markdown. Put black-box tests of the root
 package in `internal/cicadeltest/`.
+
+## Documentation convention (`agentdocs/` vs. `docs/`)
+
+- **`agentdocs/` is the default home for any Markdown file an agent creates**
+  (codebase nuances, internal development processes, contributor gotchas,
+  implementation plans, audit notes, and workflow/requirement catalogs such as
+  `agentdocs/workflows/{role}.md`). Read
+  [agentdocs/codebase-nuances.md](agentdocs/codebase-nuances.md) for detailed
+  internal invariants.
+- **`docs/` is for public, user-facing framework documentation** (and the
+  documentation site in `website/`). Keep `docs/` focused on understanding and
+  using Cicadel cleanly without leaking internal repo nuances or agent process
+  notes.
+- Generated projects (`cicadel startproject`) also adopt this convention by
+  scaffolding `agentdocs/README.md` and documenting it in generated `AGENTS.md`
+  and `CLAUDE.md`.
 
 ## Architecture & conventions
 
@@ -92,8 +113,8 @@ minimizing tool calls, authored LOC, and compile-fix loops.
   `// CICADEL_APPS` and `// API_RESOURCE_APPS` insertion markers),
   `project/urls.go` (`RootURLsWithDeps`), Tailwind v4
   `project/styles/input.css` + `ui.css.json` (scanning `pkg/ui/kit` by
-  default), and starter `AGENTS.md`/`CLAUDE.md` rendered from
-  `internal/scaffold/auth/AGENTS.md.txt`.
+  default), `agentdocs/README.md`, and starter `AGENTS.md`/`CLAUDE.md` rendered
+  from `internal/scaffold/auth/AGENTS.md.txt`.
 - **`cicadel startapp NAME [DIRECTORY] [--api | --crud MODEL | --fullstack MODEL]`**
   (`internal/scaffold/crud_app.go`, `internal/scaffold/api_app.go`):
   - Default: bare app skeleton.
@@ -198,7 +219,7 @@ minimizing tool calls, authored LOC, and compile-fix loops.
 - Keep `internal/scaffold/auth/AGENTS.md.txt` in sync with `project.Deps`
   fields, `project/apps.go`/`project/urls.go`/`project/api.go` entrypoint
   signatures, and Tailwind v4 `@theme` tokens in `project/styles/input.css`
-  (`internal/scaffold/agent_docs_test.go` enforces sync and the 75–115 line
+  (`internal/scaffold/agent_docs_test.go` enforces sync and the 75–145 line
   limit).
 - Keep generated Go code `gofmt`-clean, use accurate module imports
   (`github.com/cicadalabsmv/cicadel/pkg/...`), preserve non-overwrite defaults
