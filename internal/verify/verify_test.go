@@ -82,7 +82,7 @@ func TestVerifyAutoBuildsCheckOnlyAndFast(t *testing.T) {
 	if !report.OK {
 		t.Fatalf("expected verify --fast to pass: %+v", report)
 	}
-	if len(report.Stages) != 6 || report.Stages[0].Status != "ok" || report.Stages[5].Name != "tests" || report.Stages[5].Status != "skipped" {
+	if len(report.Stages) != 7 || report.Stages[0].Status != "ok" || report.Stages[2].Name != "workflow_specs" || report.Stages[2].Status != "ok" || report.Stages[6].Name != "tests" || report.Stages[6].Status != "skipped" {
 		t.Fatalf("unexpected stages: %+v", report.Stages)
 	}
 
@@ -91,7 +91,7 @@ func TestVerifyAutoBuildsCheckOnlyAndFast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.OK || report.Stages[5].Status != "ok" {
+	if !report.OK || report.Stages[6].Status != "ok" {
 		t.Fatalf("expected full verify to pass: %+v", report)
 	}
 }
@@ -111,7 +111,7 @@ func TestVerifyParsesVetAndTestFailuresAndRedactsSecrets(t *testing.T) {
 	if report.OK {
 		t.Fatal("expected vet failure")
 	}
-	if report.Stages[2].Name != "compile_vet" || report.Stages[2].Status != "failed" || report.Stages[5].Status != "skipped" {
+	if report.Stages[3].Name != "compile_vet" || report.Stages[3].Status != "failed" || report.Stages[6].Status != "skipped" {
 		t.Fatalf("unexpected stages on vet failure: %+v", report.Stages)
 	}
 	var foundVet bool
@@ -360,8 +360,8 @@ var Banner = ui.Definition[BannerProps, BannerSlots]{
 	if !afterReport.OK {
 		t.Fatalf("expected OK=true after migrate: %+v", afterReport)
 	}
-	if len(afterReport.Stages) != 6 {
-		t.Fatalf("expected 6 stages, got %+v", afterReport.Stages)
+	if len(afterReport.Stages) != 7 {
+		t.Fatalf("expected 7 stages, got %+v", afterReport.Stages)
 	}
 	for _, st := range afterReport.Stages {
 		if st.Status != "ok" {
@@ -497,7 +497,7 @@ var Card = ui.Definition[CardProps, ui.NoSlots]{
 	if err := json.Unmarshal(verifyStdout.Bytes(), &rep); err != nil {
 		t.Fatalf("decode verify: %v\n%s", err, verifyStdout.String())
 	}
-	if rep.OK || rep.Stages[3].Name != "migrations_check" || rep.Stages[3].Status != "failed" || rep.Stages[5].Status != "skipped" {
+	if rep.OK || rep.Stages[4].Name != "migrations_check" || rep.Stages[4].Status != "failed" || rep.Stages[6].Status != "skipped" {
 		t.Fatalf("unexpected verify report: %+v", rep)
 	}
 }
@@ -709,5 +709,139 @@ func TestVerifyTSXDiagnostic(t *testing.T) {
 	d := report.Diagnostics[0]
 	if d.File != "Unsafe.tsx" || d.Line != 3 || d.Column != 18 || d.Stage != "ui_build" || d.Code != "UI_TSX" || !strings.Contains(d.FixHint, "hx-post") || d.Command == "" {
 		t.Fatalf("%+v", d)
+	}
+}
+
+func TestVerifyWorkflowSpecsStageAndE2EStage(t *testing.T) {
+	dir := makeMinimalProject(t)
+	if err := uic.Generate(dir, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add an annotated workflow (no E2E test yet) and an unannotated route.
+	writeTestFile(t, filepath.Join(dir, "routes.go"), `package minimal
+
+import (
+	"net/http"
+
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+)
+
+// cicadel:workflow ADMIN-01 role=admin cadence=daily
+// As an admin, I want to view minimal status so that I can monitor health.
+func handleStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+
+func handleExtra(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+
+func Routes() []urls.Route {
+	return []urls.Route{
+		urls.Path("GET", "/status", "minimal:status", handleStatus),
+		urls.Path("GET", "/extra", "minimal:extra", handleExtra),
+	}
+}
+`)
+
+	// 1. Non-strict verify passes with warnings and reports workflows=1 covered=0.
+	report, err := Run(t.Context(), Options{Dir: dir, Fast: true, CheckOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.OK {
+		t.Fatalf("expected non-strict verify to pass with workflow warnings: %+v", report)
+	}
+	var wfStage *Stage
+	for i := range report.Stages {
+		if report.Stages[i].Name == "workflow_specs" {
+			wfStage = &report.Stages[i]
+		}
+	}
+	if wfStage == nil || wfStage.Status != "ok" || wfStage.Summary != "workflows=1 covered=0" {
+		t.Fatalf("unexpected workflow_specs stage: %+v", wfStage)
+	}
+	var hasMissingSpec, hasUncovered bool
+	for _, d := range report.Diagnostics {
+		if d.Stage == "workflow_specs" && d.Code == "workflow:missing_spec" && d.Severity == "warning" {
+			hasMissingSpec = true
+		}
+		if d.Stage == "workflow_specs" && d.Code == "workflow:uncovered_e2e" && d.Severity == "warning" {
+			hasUncovered = true
+		}
+	}
+	if !hasMissingSpec || !hasUncovered {
+		t.Fatalf("expected workflow warnings in diagnostics: %+v", report.Diagnostics)
+	}
+
+	// 2. StrictWorkflows fails the workflow_specs stage.
+	strictRep, err := Run(t.Context(), Options{Dir: dir, Fast: true, StrictWorkflows: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strictRep.OK {
+		t.Fatalf("expected StrictWorkflows to fail: %+v", strictRep)
+	}
+	if strictRep.Stages[2].Name != "workflow_specs" || strictRep.Stages[2].Status != "failed" {
+		t.Fatalf("expected failed workflow_specs stage: %+v", strictRep.Stages)
+	}
+
+	// 3. CICADEL_WORKFLOW_STRICT=1 also enforces strict workflow checks.
+	t.Setenv("CICADEL_WORKFLOW_STRICT", "1")
+	envStrictRep, err := Run(t.Context(), Options{Dir: dir, Fast: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if envStrictRep.OK {
+		t.Fatalf("expected CICADEL_WORKFLOW_STRICT=1 to fail: %+v", envStrictRep)
+	}
+	t.Setenv("CICADEL_WORKFLOW_STRICT", "")
+
+	// 4. E2E stage runs with CICADEL_E2E_VIDEO=0 forced when opts.E2E=true and !opts.Fast.
+	writeTestFile(t, filepath.Join(dir, "workflow_e2e_test.go"), `package minimal
+
+import (
+	"os"
+	"testing"
+)
+
+// cicadel:e2e ADMIN-01
+func TestWorkflowStatusE2E(t *testing.T) {
+	if got := os.Getenv("CICADEL_E2E_VIDEO"); got != "0" && got != "" {
+		t.Fatalf("expected CICADEL_E2E_VIDEO=0 or empty, got %q", got)
+	}
+}
+`)
+	// Set CICADEL_E2E_VIDEO=1 in parent env to ensure e2e_tests stage overrides it to 0.
+	writeTestFile(t, filepath.Join(dir, "e2e", "check_test.go"), `package e2e
+
+import (
+	"os"
+	"testing"
+)
+
+func TestDedicatedE2EDir(t *testing.T) {
+	// When run via verify e2e_tests stage, CICADEL_E2E_VIDEO is forced to 0.
+	if os.Getenv("CICADEL_E2E_VIDEO") == "1" {
+		t.Fatalf("CICADEL_E2E_VIDEO must be forced to 0 during verify --e2e")
+	}
+}
+`)
+	t.Setenv("CICADEL_E2E_VIDEO", "1")
+	e2eRep, err := Run(t.Context(), Options{Dir: dir, E2E: true, Tests: []string{"./e2e/..."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e2eStage *Stage
+	for i := range e2eRep.Stages {
+		if e2eRep.Stages[i].Name == "e2e_tests" {
+			e2eStage = &e2eRep.Stages[i]
+		}
+	}
+	if e2eStage == nil || e2eStage.Status != "ok" || e2eStage.Passed != 1 {
+		t.Fatalf("expected passing e2e_tests stage with 1 passed test, got stage=%+v report=%+v", e2eStage, e2eRep)
 	}
 }

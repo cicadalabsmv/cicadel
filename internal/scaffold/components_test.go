@@ -71,6 +71,12 @@ func Build(ctx context.Context, args ...string)(management.Manager,func(),error)
  apps[len(apps)-1].Routes=routes;app,err:=cicadel.New(s,apps);if err!=nil{return management.Manager{},close,err};return management.Manager{App:app,Output:os.Stdout},close,nil
 }
 `)
+	// This test replaces project/application.go with a minimal DB-less Build;
+	// remove the starter browser E2E test so go test ./... exercises the
+	// external component library without requiring a database or browser.
+	if err := os.Remove(filepath.Join(consumer, "project/e2e_test.go")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	writeFile(t, filepath.Join(consumer, "project/library.templ"), `package project
 import cards "`+module+`"
 

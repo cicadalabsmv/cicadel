@@ -264,6 +264,7 @@ func TestMarkdownPlacement(t *testing.T) {
 		case path.Base(name) == "README.md",
 			strings.HasPrefix(name, "agentdocs/"),
 			strings.HasPrefix(name, "docs/"),
+			strings.Contains("/"+name, "/agentdocs/workflows/"),
 			slices.Contains(extraMarkdown, name):
 		default:
 			t.Errorf("%s: Markdown outside agentdocs/ or docs/; move agent notes to agentdocs/, public guides to docs/, or make it the directory's README.md", name)

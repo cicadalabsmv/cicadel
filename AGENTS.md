@@ -36,7 +36,7 @@ The repository has exactly ten root directories:
   `inspectdb`, `jobs`, `mail`, `management`, `middleware/*`, `observability`,
   `paginate`, `pgsearch`, `redirects`, `response`, `security`, `settings`,
   `signing`, `sitemap`, `static`, `storage`, `templates`, `timezone`, `ui`,
-  `uic`, `urls`, `views`)
+  `uic`, `urls`, `views`, `workflows`)
 - `website/` — Hugo documentation site published to `cicadel.dev`
 
 Only `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `README.md`, and `SECURITY.md`
@@ -92,6 +92,7 @@ package in `internal/cicadeltest/`.
   code, logs, diagnostics, and docs.
 - **CLI surface (`cmd/cicadel`):** `startproject`, `startapp` (`--api`,
   `--crud`, `--fullstack`), `startpackage`, `generate <crud|component|page>`,
+  `workflows <generate|check>`, `e2e <install|test|record|gallery>`,
   `ui [new|generate|build|check|list|css]`, `dev` (including browser checks and
   `dev browser install`), `test`, `verify`, `docs`, `mcp`, and `secretkey`.
 
@@ -179,20 +180,34 @@ minimizing tool calls, authored LOC, and compile-fix loops.
     `RenderDelete` receiving `ListContext`, `DetailContext`, `FormContext`,
     and `ActionState`).
   - Tier 3: compose custom `urls.Path` handlers alongside resource routes.
-- **`pkg/apptest`:** `StartProject` (`project.go`, uses `t.Setenv` — do not
-  combine with `t.Parallel()`), `AssertCRUD` (`crud.go`), and `AssertSiteSmoke`
-  / `AssertSiteSmokeWithOptions` (`smoke.go`).
+- **`pkg/apptest` & `pkg/apptest/e2e`:** `StartProject` (`project.go`, uses
+  `t.Setenv` — do not combine with `t.Parallel()`), `AssertCRUD` (`crud.go`),
+  `AssertSiteSmoke` / `AssertSiteSmokeWithOptions` (`smoke.go`), plus the
+  pure-Go CDP browser E2E engine (`e2e.NewSuite`, `WithRoleContext`,
+  `LoginAs`, strict semantic locators + `UIKit`, automatic `HealthMonitor`,
+  security assertions, and `pkg/apptest/e2e/video` per-role chaptered MP4
+  compositor and static gallery via `cicadel e2e <install|test|record|gallery>`).
+- **Workflow specs & role catalogs (`pkg/workflows`, `cmd/cicadel/workflows.go`):**
+  AST scanner and deterministic generator for `// cicadel:workflow` doc
+  comments and typed `urls.WithWorkflow` / `urls.InternalRoute` /
+  `views.ResourceConfig[T].Workflow` / `views.Action[T].Workflow` metadata.
+  `cicadel workflows generate` writes `agentdocs/workflows/{role}.md` and
+  `README.md`; `cicadel workflows check [--strict] [--json]` enforces ID/story
+  contracts, bidirectional E2E links, pre-E2E RBAC/parity checks, and catalog
+  freshness. See [docs/workflows-and-e2e.md](docs/workflows-and-e2e.md).
 - **Introspection & offline docs:** `manage.go describe --json` (secret-redacted
-  `ProjectManifest`: apps, routes, models, migrations, API summary, settings
-  keys, commands), `manage.go routes --json` (`--app`, `--skip-db`),
-  `manage.go apps --json` (`pkg/management/introspect.go`),
+  `ProjectManifest`: apps, routes with `workflow` metadata, models, migrations,
+  API summary, settings keys, commands), `manage.go routes --json` (`--app`,
+  `--skip-db`), `manage.go apps --json` (`pkg/management/introspect.go`),
   `cicadel ui list --json` (`pkg/uic/list.go`), and
   `cicadel docs [--list | --search QUERY | TOPIC] [--json]` (`internal/docscli`,
   resolving checkout, Go module cache, or embedded docs/skills).
 - **Closed-loop verification (`internal/verify/verify.go`):**
-  `cicadel verify [--json] [--fast] [--check-only] [--deploy] [--skip-db] [--strict] [--test PKG]`
-  runs `ui_build`, `ui_check`, `compile_vet`, `migrations_check`,
-  `system_checks`, and `tests`, emitting a secret-scrubbed `Report` (`ok`,
+  `cicadel verify [--json] [--fast] [--check-only] [--deploy] [--skip-db] [--strict] [--e2e] [--test PKG]`
+  runs `ui_build`, `ui_check`, `workflow_specs` (strict via `--strict` or
+  `CICADEL_WORKFLOW_STRICT=1`), `compile_vet`, `migrations_check`,
+  `system_checks`, `tests`, and optional `e2e_tests` (`--e2e`,
+  `CICADEL_E2E_VIDEO=0`), emitting a secret-scrubbed `Report` (`ok`,
   `stages`, `diagnostics` with `fix_hint` and `command`).
 - **Dev server & browser audits (`internal/devserver`, `internal/devbrowser`):**
   `cicadel dev [status|errors|logs|requests|screenshot|snapshot|check-page|interact|browser install]`
@@ -203,7 +218,9 @@ minimizing tool calls, authored LOC, and compile-fix loops.
   is a local JSON-RPC 2.0 server that is **read-only by default**:
   `cicadel_describe`, `cicadel_routes`, `cicadel_models`, `cicadel_check`,
   `cicadel_ui_list`, `cicadel_docs`, `cicadel_verify` (forced
-  `check_only=true`), `cicadel_generate` (forced `dry_run=true`), and
+  `check_only=true`), `cicadel_generate` (forced `dry_run=true`),
+  `cicadel_workflows` (read-only workflow gate + optional `videos/manifest.json`
+  summary), and
   `cicadel_dev_{status,wait_ready,errors,logs,requests,screenshot,dom_snapshot,browser_check}`.
   `--allow-mutate` enables file writes in `cicadel_verify`/`cicadel_generate`,
   `cicadel_dev_restart`, and `cicadel_dev_interact`.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/cicadalabsmv/cicadel/pkg/uic"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 	"go/format"
 	"go/token"
 	"golang.org/x/mod/module"
@@ -194,7 +195,7 @@ func project(dest, modulePath string) error {
 		"go.mod": "module " + module + "\n\ngo 1.26.12\n\ntool github.com/cicadalabsmv/cicadel/cmd/cicadel\n",
 		// .env holds real local values and stays out of Git; .env.example is
 		// the committed template listing every variable the project reads.
-		".gitignore":   ".env\n.env.*\n!.env.example\n/bin/\n/test-results.json\n/test-events.jsonl\n/coverage.out\n",
+		".gitignore":   ".env\n.env.*\n!.env.example\n/bin/\n/test-results.json\n/test-events.jsonl\n/coverage.out\n.cicadel/e2e/\nvideos/\n",
 		".env.example": strings.ReplaceAll(starterEnvExample, "DATABASE_NAME", databaseName(module)),
 		"manage.go": `package main
 import("context";"fmt";"os";"os/signal";"syscall";"github.com/cicadalabsmv/cicadel/pkg/management";"github.com/cicadalabsmv/cicadel/pkg/settings";"MODULE/project")
@@ -309,16 +310,22 @@ var staticFiles embed.FS
 func StaticFiles()fs.FS{files,err:=fs.Sub(staticFiles,"static");if err!=nil{panic(err)};return files}
 func RootURLs()([]urls.Route,error){return RootURLsWithDeps(Deps{})}
 func RootURLsWithAPI(registry *api.Registry)([]urls.Route,error){return RootURLsWithDeps(Deps{API:registry})}
+// homeHandler renders the starter home page.
+//
+// cicadel:workflow HOME-01 role=member cadence=daily
+// As a member, I want to view the workspace home page so that I can confirm the application is ready and navigate to my account.
+// cicadel:deny Anonymous visitors redirect to /accounts/login via LoginRequiredMiddleware.
+func homeHandler(w http.ResponseWriter,r *http.Request){w.Header().Set("Cache-Control","no-store");stylesheet,err:=static.URL(r.Context(),"project","app.css");if err!=nil{response.Error(w,500);return};messages,err:=flash.From(r.Context()).Pop(r.Context());if err!=nil{response.Error(w,500);return};if err:=(ui.Renderer{}).HTML(r.Context(),w,200,ui.Fragment(home(stylesheet,messages)));err!=nil&&!ui.Committed(err){response.Error(w,500)}}
 // RootURLsWithDeps declares top-level routes. Every route requires
 // authentication by default via LoginRequiredMiddleware (project/application.go);
 // wrap intentionally public routes (e.g. a landing page or health check) with
 // urls.LoginNotRequired(...).
 func RootURLsWithDeps(deps Deps)([]urls.Route,error){registry:=deps.API;if registry==nil{registry=APIRegistry()};apiHandler,err:=registry.OpenAPIHandler(APIOptions());if err!=nil{return nil,err};routes:=[]urls.Route{
 // Protected by default; wrap with urls.LoginNotRequired(...) to expose OpenAPI publicly.
-urls.Path("GET","/api/v1/openapi.json","api:openapi",apiHandler.ServeHTTP),
-urls.Path("GET","/api/v1/docs/","api:docs",apiHandler.ServeHTTP),
+urls.InternalRoute(urls.Path("GET","/api/v1/openapi.json","api:openapi",apiHandler.ServeHTTP),"OpenAPI schema endpoint"),
+urls.InternalRoute(urls.Path("GET","/api/v1/docs/","api:docs",apiHandler.ServeHTTP),"OpenAPI interactive documentation"),
 // Protected by default; wrap with urls.LoginNotRequired(...) for a public landing page.
-urls.Path("GET","/","home",func(w http.ResponseWriter,r *http.Request){stylesheet,err:=static.URL(r.Context(),"project","app.css");if err!=nil{response.Error(w,500);return};messages,err:=flash.From(r.Context()).Pop(r.Context());if err!=nil{response.Error(w,500);return};if err:=(ui.Renderer{}).HTML(r.Context(),w,200,ui.Fragment(home(stylesheet,messages)));err!=nil&&!ui.Committed(err){response.Error(w,500)}}),
+urls.Path("GET","/","home",homeHandler),
 }
 // Unknown paths, rejected path parameters and wrong methods under /api/v1/
 // answer with the JSON error envelope instead of the HTML or plain-text pages.
@@ -391,6 +398,64 @@ import("log/slog";"net/http";"testing";"github.com/cicadalabsmv/cicadel";"github
 // and apptest.NewDatabase fixtures when database-backed apps are registered.
 func TestHome(t *testing.T){t.Parallel();routes,err:=RootURLs();if err!=nil{t.Fatal(err)};s:=apptest.Settings();d:=projectsettings.Defaults();s.ContentSecurityPolicy,s.HSTSSeconds=d.ContentSecurityPolicy,d.HSTSSeconds;app:=apptest.New(t,s,[]cicadel.App{{Name:"project",Routes:routes,Static:StaticFiles()}},GlobalMiddleware(s, slog.New(slog.DiscardHandler))...);stylesheet,err:=app.Static().URL("project","app.css");if err!=nil{t.Fatal(err)};client:=apptest.NewClient(app);client.Get(t,"/").Status(t,200).Header(t,"Content-Security-Policy",settings.DefaultContentSecurityPolicy).Contains(t,"Application started.").Contains(t,` + "`" + `href="` + "`" + `+stylesheet+` + "`" + `"` + "`" + `);client.Get(t,stylesheet).Status(t,200).Contains(t,"tailwindcss").Contains(t,".account-shell");client.Request(t,"GET","/missing",nil,http.Header{"Accept":{"text/html"}}).Status(t,404).Contains(t,"Page not found").Contains(t,` + "`" + `href="` + "`" + `+stylesheet+` + "`" + `"` + "`" + `)}
 `,
+		"project/e2e_test.go": `package project_test
+
+import (
+	"testing"
+
+	"MODULE/project"
+	"github.com/cicadalabsmv/cicadel/contrib/accounts/accountstest"
+	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e"
+)
+
+// seedE2EUsers provisions synthetic personas from e2e.DefaultTenants() into the
+// isolated test database so multi-role browser workflows run against fresh,
+// zero-PII accounts.
+func seedE2EUsers(t testing.TB, suite *e2e.Suite, personas map[string]e2e.Persona) {
+	t.Helper()
+	service := accountstest.NewService(t, suite.Project().DB)
+	for _, persona := range personas {
+		if _, err := service.Create(t.Context(), persona.Email, persona.Password); err != nil {
+			t.Fatalf("seed E2E persona %q (%s): %v", persona.Role, persona.Email, err)
+		}
+	}
+}
+
+func TestHomeE2E(t *testing.T) {
+	chromePath, err := e2e.FindChrome("")
+	if err != nil {
+		t.Skipf("skipping browser E2E test (Chrome not found: %v); run ` + "`go tool cicadel e2e install`" + ` to enable headless browser E2E", err)
+	}
+
+	primary, _ := e2e.DefaultTenants()
+	suite := e2e.NewSuite(t, e2e.Options{
+		BuildFunc:  project.Build,
+		Personas:   primary.Personas,
+		ChromePath: chromePath,
+	})
+	seedE2EUsers(t, suite, primary.Personas)
+
+	// Verify anonymous requests to the protected home page redirect to login.
+	e2e.AssertAnonymousRedirects(t, suite.BaseURL(), "/", "/accounts/login")
+
+	suite.Workflow(e2e.WorkflowMeta{
+		ID:     "HOME-01",
+		Role:   "member",
+		Title:  "Workspace Home",
+		Story:  "As a member, I want to view the workspace home page so that I can confirm the application is ready and navigate to my account.",
+		Module: "project",
+	})
+
+	suite.WithRoleContext("member", func(page *e2e.Page) {
+		page.Goto("/")
+		e2e.AssertPrivateNoStore(t, page)
+		page.Step("Verify starter home page loads after login")
+		if err := page.ByText("Application started.").ExpectVisible(); err != nil {
+			t.Fatalf("expected starter home text to be visible: %v", err)
+		}
+	})
+}
+`,
 		"TESTING.md":    testingGuide,
 		"apps/.gitkeep": "",
 	}
@@ -442,7 +507,13 @@ func TestHome(t *testing.T){t.Parallel();routes,err:=RootURLs();if err!=nil{t.Fa
 	if err := formatGo(files); err != nil {
 		return err
 	}
-	return writeTree(dest, files)
+	if err := writeTree(dest, files); err != nil {
+		return err
+	}
+	if _, err := workflows.Generate(workflows.GenerateOptions{Dir: dest}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // formatGo gofmt-formats every Go source in files, so generated projects
@@ -496,8 +567,10 @@ func URLs()[]urls.Route{return urls.Include("/APP","APP",urls.Path("GET","/","in
 	if err != nil {
 		return err
 	}
+	var projectRoot string
 	for parent := filepath.Dir(absolute); ; parent = filepath.Dir(parent) {
 		if info, err := os.Stat(filepath.Join(parent, "go.mod")); err == nil && !info.IsDir() {
+			projectRoot = parent
 			relative, err := filepath.Rel(parent, filepath.Join(absolute, "migrations"))
 			if err != nil {
 				return err
@@ -516,5 +589,15 @@ func URLs()[]urls.Route{return urls.Include("/APP","APP",urls.Path("GET","/","in
 	if err := formatGo(out); err != nil {
 		return err
 	}
-	return writeTree(dest, out)
+	if err := writeTree(dest, out); err != nil {
+		return err
+	}
+	if projectRoot != "" {
+		if info, statErr := os.Stat(workflows.DefaultOutDir(projectRoot)); statErr == nil && info.IsDir() {
+			if _, err := workflows.Generate(workflows.GenerateOptions{Dir: projectRoot}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

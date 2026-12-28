@@ -17,13 +17,22 @@ func (v *Views) render(w http.ResponseWriter, r *http.Request, status int, conte
 		response.Error(w, 500)
 	}
 }
+
+// cicadel:workflow id=PUBLIC-01 role=public cadence=daily title="Browse Published Articles"
+// As a public reader, I want to browse the published articles index so that I can discover stories to read.
+// cicadel:deny "Anonymous readers cannot access /articles/new or /articles/{id}/edit (HTTP 401)"
+// cicadel:handoff from=public to=public id=PUBLIC-02 desc="Reader selects an article from the index to read the full story"
 func (v *Views) List(w http.ResponseWriter, r *http.Request) {
 	var rows []Article
 	if e := v.DB.WithContext(r.Context()).Preload("Author").Order("id DESC").Limit(100).Find(&rows).Error; e != nil {
 		response.Error(w, 500)
 		return
 	}
-	v.render(w, r, 200, listPage(rows, v.Sessions.UserID(r.Context()), v.Sessions.CSRFToken(r.Context())))
+	uid := v.Sessions.UserID(r.Context())
+	if uid != 0 {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	v.render(w, r, 200, listPage(rows, uid, v.Sessions.CSRFToken(r.Context())))
 }
 func (v *Views) load(w http.ResponseWriter, r *http.Request) (Article, bool) {
 	id, e := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -43,13 +52,25 @@ func (v *Views) load(w http.ResponseWriter, r *http.Request) (Article, bool) {
 	}
 	return a, true
 }
+
+// cicadel:workflow id=PUBLIC-02 role=public cadence=daily title="Read Article Detail"
+// As a public reader, I want to read an article detail page with author attribution so that I can read published content safely.
+// cicadel:deny "Anonymous readers do not see edit actions and receive HTTP 401 on /articles/{id}/edit"
 func (v *Views) Detail(w http.ResponseWriter, r *http.Request) {
 	a, ok := v.load(w, r)
 	if !ok {
 		return
 	}
-	v.render(w, r, 200, detailPage(a, v.Sessions.UserID(r.Context())))
+	uid := v.Sessions.UserID(r.Context())
+	if uid != 0 {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	v.render(w, r, 200, detailPage(a, uid))
 }
+
+// cicadel:workflow id=PUBLIC-03 role=public cadence=on-demand title="Fetch Articles JSON Feed"
+// As a public reader, I want to fetch the articles JSON feed so that external clients can list published titles without exposing credentials.
+// cicadel:deny "JSON payload exposes only article ID and title and never exposes password hashes or session state"
 func (v *Views) API(w http.ResponseWriter, r *http.Request) {
 	var rows []struct {
 		ID    int64  `json:"id"`
@@ -74,6 +95,7 @@ func (v *Views) API(w http.ResponseWriter, r *http.Request) {
 const dummyHash = "$2a$10$7EqJtq98hPqEX7fNZaFWoO5kN3MaXwIKK3K9G3jQF.4M5j3fqYj5C"
 
 func (v *Views) Login(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	message := ""
 	status := 200
 	if r.Method == "POST" {
@@ -106,7 +128,13 @@ func (v *Views) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	v.render(w, r, status, loginPage(message, v.Sessions.CSRFToken(r.Context())))
 }
+
+// cicadel:workflow id=EDITOR-05 role=editor cadence=daily title="Sign Out Editor Session"
+// As an editor, I want to sign out and destroy my browser session so that subsequent requests revert to anonymous public access.
+// cicadel:deny "POST /logout without a valid CSRF token is rejected with HTTP 403"
+// cicadel:handoff from=editor to=public id=PUBLIC-01 desc="Destroyed session returns browser to anonymous public article browsing"
 func (v *Views) Logout(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if e := v.Sessions.Logout(r.Context()); e != nil {
 		response.Error(w, 500)
 		return
@@ -114,6 +142,7 @@ func (v *Views) Logout(w http.ResponseWriter, r *http.Request) {
 	_ = response.Redirect(w, r, "/")
 }
 func (v *Views) Edit(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	uid := v.Sessions.UserID(r.Context())
 	if uid == 0 {
 		response.Error(w, 401)

@@ -117,6 +117,7 @@ func GenerateCRUD(opts CRUDOptions) (GenerateReport, error) {
 			pluralTitle:   titlePlural(model.ModelName),
 			namespace:     model.App + "_" + snake,
 			permModel:     model.App + "_" + snake,
+			workflowID:    strings.ToUpper(model.App) + "_" + strings.ToUpper(snake) + "-01",
 			prefix:        prefix,
 			actions:       actions,
 			hasViews:      opts.Views,
@@ -206,6 +207,8 @@ func GenerateCRUD(opts CRUDOptions) (GenerateReport, error) {
 
 	addNextCmd("go run manage.go migrate")
 	addNextCmd("go run manage.go syncpermissions")
+	addNextCmd("go tool cicadel workflows generate")
+	addNextCmd("go tool cicadel workflows check --json")
 	addNextCmd(fmt.Sprintf("go test -race ./apps/%s/...", appName))
 	addNextCmd("go tool cicadel verify --json")
 
@@ -284,6 +287,7 @@ type crudGenContext struct {
 	pluralTitle   string
 	namespace     string
 	permModel     string
+	workflowID    string
 	prefix        string
 	actions       []string
 	hasViews      bool
@@ -378,6 +382,7 @@ func renderCRUDViews(c crudGenContext) []byte {
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/ui/kit\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/urls\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/views\"\n")
+	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/workflows\"\n")
 	b.WriteString("\t\"gorm.io/gorm\"\n")
 	if len(c.actions) > 0 {
 		b.WriteString("\t\"gorm.io/gorm/clause\"\n")
@@ -452,6 +457,12 @@ func renderCRUDViews(c crudGenContext) []byte {
 	b.WriteString("\tif shell.BrandHref == \"\" {\n")
 	b.WriteString("\t\tshell.BrandHref = \"/\"\n")
 	b.WriteString("\t}\n")
+	pluralLower := strings.ToLower(c.pluralTitle)
+	story := fmt.Sprintf("As a member, I want to manage %s so that records stay accurate and up to date.", pluralLower)
+	denyBoundary := fmt.Sprintf("Users without %s permissions receive HTTP 403; anonymous visitors redirect to /accounts/login.", c.permModel)
+	fmt.Fprintf(&b, "\t// cicadel:workflow %s role=member cadence=daily\n", c.workflowID)
+	fmt.Fprintf(&b, "\t// %s\n", story)
+	fmt.Fprintf(&b, "\t// cicadel:deny %s\n", denyBoundary)
 	fmt.Fprintf(&b, "\treturn views.NewResource(views.ResourceConfig[%s]{\n", m.ModelName)
 	b.WriteString("\t\tDB:        cfg.DB,\n")
 	b.WriteString("\t\tShell:     shell,\n")
@@ -463,6 +474,15 @@ func renderCRUDViews(c crudGenContext) []byte {
 	if m.VersionField != "" {
 		fmt.Fprintf(&b, "\t\tVersionField: %q,\n", m.VersionField)
 	}
+	b.WriteString("\t\tWorkflow: &workflows.Spec{\n")
+	fmt.Fprintf(&b, "\t\t\tID:                 %q,\n", c.workflowID)
+	b.WriteString("\t\t\tRoles:              []string{\"member\"},\n")
+	fmt.Fprintf(&b, "\t\t\tTitle:              %q,\n", "Manage "+c.pluralTitle)
+	fmt.Fprintf(&b, "\t\t\tStory:              %q,\n", story)
+	b.WriteString("\t\t\tCadence:            \"daily\",\n")
+	fmt.Fprintf(&b, "\t\t\tModule:             %q,\n", m.App)
+	fmt.Fprintf(&b, "\t\t\tNegativeBoundaries: []string{%q},\n", denyBoundary)
+	b.WriteString("\t\t},\n")
 	b.WriteString("\t\tScope:     scope,\n")
 	b.WriteString("\t\tPolicy:    policy,\n")
 	b.WriteString("\t\tAuthorize: cfg.Authorize,\n")
@@ -692,6 +712,7 @@ func renderCRUDAdmin(c crudGenContext) []byte {
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/contrib/accounts\"\n")
 	if !c.hasViews {
 		b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/views\"\n")
+		b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/workflows\"\n")
 	}
 	b.WriteString("\t\"gorm.io/gorm\"\n")
 	b.WriteString(")\n\n")
@@ -755,6 +776,7 @@ func renderCRUDAPI(c crudGenContext) []byte {
 	}
 	if !c.hasViews {
 		b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/views\"\n")
+		b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/workflows\"\n")
 	}
 	b.WriteString("\t\"gorm.io/gorm\"\n")
 	b.WriteString(")\n\n")
@@ -851,6 +873,7 @@ func writeInlineBridgeResource(b *bytes.Buffer, c crudGenContext) {
 	if m.VersionField != "" {
 		fmt.Fprintf(b, "\t\tVersionField: %q,\n", m.VersionField)
 	}
+	b.WriteString("\t\tWorkflow:  &workflows.Spec{Internal: true, InternalReason: \"internal resource bridge\"},\n")
 	b.WriteString("\t\tScope: func(_ *http.Request, q *gorm.DB) *gorm.DB { return q },\n")
 	fmt.Fprintf(b, "\t\tPolicy: accounts.WebPolicy[%s](service, %q, accounts.ObjectPolicyFunc[%s](func(_ context.Context, _ accounts.User, _ string, _ *%s) (bool, error) { return true, nil })),\n", m.ModelName, c.permModel, m.ModelName, m.ModelName)
 	fmt.Fprintf(b, "\t\tDefaultOrder: %q,\n", c.defaultOrder())
@@ -929,10 +952,13 @@ func renderCRUDTest(c crudGenContext) []byte {
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/security\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/ui/kit\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/urls\"\n")
+	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/workflows\"\n")
 	b.WriteString(")\n\n")
 
+	fmt.Fprintf(&b, "// cicadel:e2e %s\n", c.workflowID)
 	fmt.Fprintf(&b, "func Test%sCRUD(t *testing.T) {\n", m.ModelName)
 	b.WriteString("\tt.Parallel()\n")
+	fmt.Fprintf(&b, "\t_ = workflows.Link(%q)\n", c.workflowID)
 	b.WriteString("\tfixture := postgres.New(t)\n")
 	b.WriteString("\tdb, queries := postgres.Capture(fixture.DB)\n")
 	b.WriteString("\tmigDir := filepath.Join(t.TempDir(), " + fmt.Sprintf("%q", m.App) + ")\n")

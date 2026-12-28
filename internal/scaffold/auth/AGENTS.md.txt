@@ -21,7 +21,7 @@ Check `docs/skills/cicadel-workflow/SKILL.md` and `docs/skills/cicadel-component
 ## Project layout
 
 - `manage.go` — management CLI entrypoint (`go run .` or `go run manage.go`; loads `.env` in dev; env vars win).
-- `project/` — project composition: `application.go` (`Build`), `application_test.go` (starter smoke test), `deps.go` (`Deps`), `apps.go` (`InstalledAppsWithDeps`, `InstalledApps`), `urls.go` (`RootURLsWithDeps`, `RootURLs`), `accounts.go`, `admin.go`, `api.go`, `errors.go`, `logging.go`, `migrations.go`, `events.go`, `settings/`.
+- `project/` — project composition: `application.go` (`Build`), `application_test.go`, `e2e_test.go` (starter browser E2E harness), `deps.go` (`Deps`), `apps.go` (`InstalledAppsWithDeps`, `InstalledApps`), `urls.go` (`RootURLsWithDeps`, `RootURLs`), `accounts.go`, `admin.go`, `api.go`, `errors.go`, `logging.go`, `migrations.go`, `events.go`, `settings/`.
 - `project/styles/input.css` & `project/static/app.css` — Tailwind v4 input and compiled output (`ui.css.json`).
 - `apps/<name>/` — application packages (`models.go`, `views.go`, `urls.go`, `app.go`, `migrations/`, `static/`, `*_test.go`). Batch reads/writes across these files instead of inspecting one file per turn.
 - `agentdocs/` — agent-authored Markdown docs (codebase nuances, plans, audits, and workflow/requirement catalogs such as `agentdocs/workflows/{role}.md`); keep `docs/` for end-user or site documentation.
@@ -45,6 +45,9 @@ go run manage.go migrate                          # Apply recorded migrations (a
 go run manage.go check                            # Run system checks (--skip-db or --deploy)
 CICADEL_DEBUG=true DATABASE_URL=sqlite://./dev.sqlite3 go run . runserver --addr 127.0.0.1:8000 # Run locally (or: cicadel dev --addr 127.0.0.1:8000)
 go test -race ./...                               # Run unit & apptest integration tests (isolated SQLite by default)
+go tool cicadel workflows generate                # Generate deterministic agentdocs/workflows/{role}.md catalog
+go tool cicadel workflows check --json            # Validate // cicadel:workflow specs, RBAC parity, and E2E links
+go tool cicadel e2e test                          # Run headless Chrome browser E2E suite (also: e2e record, e2e gallery)
 go tool cicadel verify --json                     # Unified verification gate (UI, vet, migrations, check, tests)
 ```
 
@@ -56,8 +59,9 @@ go tool cicadel verify --json                     # Unified verification gate (U
 4. **Fail closed with explicit auth, `Scope` + `Authorize`.** `project/application.go` enables `browser.LoginRequiredMiddleware("/accounts/login")` by default so every route requires login; opt intentionally public routes out with `urls.LoginNotRequired(...)` (or remove that line to disable global enforcement). Every `views`, `admin`, and `api` handler/resource must also declare explicit tenant/owner scoping (`Scope`) and authorization (`Authorize` / object policy). Never default to allow-all.
 5. **Enforce CSRF and transactions.** Wrap browser mutation routes with `browser.Middleware`, render `sessions.CSRFToken` in a hidden `csrf_token` field on POST forms, and wrap multi-step writes in `database.Atomic`.
 6. **Follow `DESIGN.md` and `.templ`/Tailwind rules.** Design screens around user tasks, honest status signals, concrete copy, and accessible interactions (`DESIGN.md` / `go tool cicadel docs design`). Write complete literal Tailwind classes (never concatenate class names in Go), avoid inline `style="..."` or `<script>`, and avoid decorative uppercase eyebrow/kicker subtext above headings.
-7. **Commit authored and generated files together.** Always commit `.templ`, `*_templ.go`, `project/static/app.css`, and `migrations/` together. Never commit `.env` or secrets.
+7. **Commit authored and generated files together.** Always commit `.templ`, `*_templ.go`, `project/static/app.css`, `agentdocs/workflows/`, and `migrations/` together. Never commit `.env`, `.cicadel/e2e/`, `videos/`, or secrets.
 8. **Put agent-authored Markdown in `agentdocs/`.** Create any agent notes, codebase nuances, plans, audits, or workflow/requirement catalogs under `agentdocs/` (see `agentdocs/README.md`). Reserve `docs/` for user-facing product or site documentation without internal agent nuances.
+9. **Maintain workflow specs and E2E traceability.** Annotate user-facing handlers/routes with `// cicadel:workflow <ID> role=<slug>` (or `urls.WithWorkflow` / `ResourceConfig.Workflow`; mark internal routes with `// cicadel:workflow-internal` or `urls.InternalRoute`), link browser tests with `e2e.WorkflowMeta{ID: ...}`, and run `cicadel workflows generate|check` and `cicadel e2e test|record|gallery`.
 
 ## Adding a model-backed feature
 

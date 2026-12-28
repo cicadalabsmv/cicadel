@@ -270,6 +270,7 @@ func TestMCPStdioRoundTripAndReadOnlyEnforcement(t *testing.T) {
 		"cicadel_docs",
 		"cicadel_verify",
 		"cicadel_generate",
+		"cicadel_workflows",
 		"cicadel_dev_status",
 		"cicadel_dev_wait_ready",
 		"cicadel_dev_errors",
@@ -849,5 +850,149 @@ func TestMCPCommandFlagsAndErrors(t *testing.T) {
 
 	if _, err := NewServer(Options{Dir: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("expected error for missing directory")
+	}
+}
+
+func TestMCPWorkflowsTool(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module example.com/mcpwf\n\ngo 1.26.12\n")
+	writeTestFile(t, filepath.Join(dir, "apps", "orders", "views.go"), `package orders
+
+import "net/http"
+
+// cicadel:workflow ADMIN-01 role=admin cadence=daily
+// As an admin, I want to review orders so that fulfillment stays accurate.
+func HandleOrderList(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+
+func HandleUnannotated(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+`)
+	writeTestFile(t, filepath.Join(dir, "apps", "orders", "urls.go"), `package orders
+
+import "github.com/cicadalabsmv/cicadel/pkg/urls"
+
+func URLs() []urls.Route {
+	return []urls.Route{
+		urls.Path("GET", "/orders", "orders:list", HandleOrderList),
+		urls.Path("GET", "/unannotated", "orders:unannotated", HandleUnannotated),
+	}
+}
+`)
+
+	t.Setenv("CICADEL_SECRET_KEY", "mcp-workflows-secret-never-leak-777")
+	writeTestFile(t, filepath.Join(dir, "videos", "manifest.json"), `{
+  "generated_at": "2026-12-28T12:00:00Z",
+  "reels": [
+    {
+      "role": "admin",
+      "viewport": "desktop",
+      "video_path": "admin.mp4",
+      "poster_path": "admin.poster.png",
+      "duration_ms": 5400,
+      "width": 1280,
+      "height": 800,
+      "chapters": [
+        {
+          "workflow_id": "ADMIN-01",
+          "title": "Review Orders mcp-workflows-secret-never-leak-777",
+          "role": "admin",
+          "module": "orders",
+          "start_ms": 0,
+          "end_ms": 5400,
+          "duration_ms": 5400,
+          "steps": [
+            {"offset_ms": 500, "caption": "Open orders"}
+          ]
+        }
+      ]
+    }
+  ]
+}
+`)
+
+	c := startTestServer(t, dir, false)
+	_ = c.request(1, "initialize", map[string]any{"protocolVersion": "2024-11-05"})
+	c.notify("notifications/initialized", nil)
+
+	// 1. Default read-only call: passes non-strict, includes video manifest summary, scrubs secrets, writes nothing.
+	res := decodeToolResult(t, c.request(2, "tools/call", map[string]any{
+		"name":      "cicadel_workflows",
+		"arguments": map[string]any{},
+	}))
+	if res.IsError {
+		t.Fatalf("cicadel_workflows error: %s", res.Content[0].Text)
+	}
+	if strings.Contains(res.Content[0].Text, "mcp-workflows-secret-never-leak-777") {
+		t.Fatalf("cicadel_workflows leaked secret:\n%s", res.Content[0].Text)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "agentdocs")); !os.IsNotExist(err) {
+		t.Fatal("cicadel_workflows must be read-only and never write agentdocs")
+	}
+
+	var payload struct {
+		OK      bool `json:"ok"`
+		Strict  bool `json:"strict"`
+		Summary struct {
+			Workflows int `json:"workflows"`
+			Warnings  int `json:"warnings"`
+			Errors    int `json:"errors"`
+		} `json:"summary"`
+		Videos *workflowVideosSummary `json:"videos"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &payload); err != nil {
+		t.Fatalf("decode cicadel_workflows JSON: %v\n%s", err, res.Content[0].Text)
+	}
+	if !payload.OK || payload.Strict || payload.Summary.Workflows != 1 || payload.Summary.Warnings == 0 {
+		t.Fatalf("unexpected non-strict workflow payload: %+v", payload)
+	}
+	if payload.Videos == nil || payload.Videos.TotalReels != 1 || payload.Videos.TotalChapters != 1 || payload.Videos.Reels[0].Chapters[0].WorkflowID != "ADMIN-01" || payload.Videos.Reels[0].Chapters[0].Steps != 1 {
+		t.Fatalf("unexpected video summary: %+v", payload.Videos)
+	}
+
+	// 2. Strict mode turns warnings into errors (OK=false) while remaining read-only.
+	strictRes := decodeToolResult(t, c.request(3, "tools/call", map[string]any{
+		"name":      "cicadel_workflows",
+		"arguments": map[string]any{"strict": true, "video_dir": "no-such-videos"},
+	}))
+	if strictRes.IsError {
+		t.Fatalf("expected structured JSON report in strict mode, got error: %s", strictRes.Content[0].Text)
+	}
+	var strictPayload struct {
+		OK     bool                   `json:"ok"`
+		Strict bool                   `json:"strict"`
+		Videos *workflowVideosSummary `json:"videos"`
+	}
+	if err := json.Unmarshal([]byte(strictRes.Content[0].Text), &strictPayload); err != nil {
+		t.Fatal(err)
+	}
+	if strictPayload.OK || !strictPayload.Strict || strictPayload.Videos != nil {
+		t.Fatalf("unexpected strict payload: %+v", strictPayload)
+	}
+
+	// 3. Path traversal and symlink escape rejections on video_dir.
+	outside := t.TempDir()
+	writeTestFile(t, filepath.Join(outside, "manifest.json"), `{"reels":[]}`)
+	if err := os.Symlink(outside, filepath.Join(dir, "escape-link")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	for _, badDir := range []string{
+		"../outside",
+		"videos/../../outside",
+		"/etc",
+		"--flag",
+		"escape-link",
+	} {
+		badRes := decodeToolResult(t, c.request(4, "tools/call", map[string]any{
+			"name":      "cicadel_workflows",
+			"arguments": map[string]any{"video_dir": badDir},
+		}))
+		if !badRes.IsError {
+			t.Fatalf("expected security rejection for video_dir=%q, got: %+v", badDir, badRes)
+		}
 	}
 }

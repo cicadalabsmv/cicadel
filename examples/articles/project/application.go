@@ -3,16 +3,19 @@ package project
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+
 	"github.com/alexedwards/scs/postgresstore"
+	"github.com/alexedwards/scs/v2"
+	"github.com/alexedwards/scs/v2/memstore"
 	"github.com/cicadalabsmv/cicadel"
-	"github.com/cicadalabsmv/cicadel/pkg/database"
 	"github.com/cicadalabsmv/cicadel/examples/articles/apps/articles"
 	"github.com/cicadalabsmv/cicadel/examples/articles/project/settings"
+	"github.com/cicadalabsmv/cicadel/pkg/database"
 	"github.com/cicadalabsmv/cicadel/pkg/management"
 	"github.com/cicadalabsmv/cicadel/pkg/observability"
 	"github.com/cicadalabsmv/cicadel/pkg/security"
-	"io"
-	"os"
 )
 
 func Build(ctx context.Context, out io.Writer) (management.Manager, func(), error) {
@@ -25,8 +28,16 @@ func Build(ctx context.Context, out io.Writer) (management.Manager, func(), erro
 		return management.Manager{}, nil, e
 	}
 	pool, _ := db.DB()
-	store := postgresstore.New(pool)
-	close := func() { store.StopCleanup(); pool.Close() }
+	var store scs.Store
+	stopStore := func() {}
+	if db.Dialector.Name() == "sqlite" {
+		store = memstore.NewWithCleanupInterval(0)
+	} else {
+		ps := postgresstore.New(pool)
+		store = ps
+		stopStore = ps.StopCleanup
+	}
+	close := func() { stopStore(); pool.Close() }
 	sessions := security.NewSessions(store, s.SecureCookies)
 	articlesApp, e := articles.New(db, sessions)
 	if e != nil {

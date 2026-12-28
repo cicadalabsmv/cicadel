@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/cicadalabsmv/cicadel/contrib/migrations"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 )
 
 // AppWithCRUD creates a vertical-slice web CRUD app (models.go, views.go using
@@ -67,11 +68,15 @@ func scaffoldVerticalApp(dest, name, modelName string, fullstack bool) error {
 		apiResourceName = name + "-" + pluralSnake
 	}
 	migrationDir := strconv.Quote(filepath.ToSlash(filepath.Join(rel, "migrations")))
+	workflowID := strings.ToUpper(name) + "-01"
+	pluralLower := strings.ToLower(pluralTitle)
 
 	repl := strings.NewReplacer(
 		"MODULE/apps/APP", appPath,
 		"MODULE", module,
 		"MIGRATION_DIRECTORY", migrationDir,
+		"WORKFLOW_ID", workflowID,
+		"PLURAL_LOWER", pluralLower,
 		"APP_TITLE", appTitle,
 		"APP", name,
 		"MODEL", modelName,
@@ -140,6 +145,9 @@ func scaffoldVerticalApp(dest, name, modelName string, fullstack bool) error {
 		return err
 	}
 	if err := os.WriteFile(appsPath, formattedApps, 0644); err != nil {
+		return err
+	}
+	if _, err := workflows.Generate(workflows.GenerateOptions{Dir: root}); err != nil {
 		return err
 	}
 
@@ -321,6 +329,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/contrib/accounts"
 	"github.com/cicadalabsmv/cicadel/pkg/ui/kit"
 	"github.com/cicadalabsmv/cicadel/pkg/views"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 	"gorm.io/gorm"
 )
 
@@ -364,6 +373,9 @@ func NewMODELResource(deps Deps) (*views.Resource[MODEL], error) {
 	if shell.BrandHref == "" {
 		shell.BrandHref = "/"
 	}
+	// cicadel:workflow WORKFLOW_ID role=member cadence=daily
+	// As a member, I want to manage PLURAL_LOWER so that records stay accurate and up to date.
+	// cicadel:deny Users without PERM_MODEL permissions receive HTTP 403; anonymous visitors redirect to /accounts/login.
 	return views.NewResource(views.ResourceConfig[MODEL]{
 		DB:           deps.DB,
 		Shell:        shell,
@@ -373,6 +385,15 @@ func NewMODELResource(deps Deps) (*views.Resource[MODEL], error) {
 		Title:        "PLURAL_TITLE",
 		Singular:     "SINGULAR_TITLE",
 		VersionField: "Version",
+		Workflow: &workflows.Spec{
+			ID:                 "WORKFLOW_ID",
+			Roles:              []string{"member"},
+			Title:              "Manage PLURAL_TITLE",
+			Story:              "As a member, I want to manage PLURAL_LOWER so that records stay accurate and up to date.",
+			Cadence:            "daily",
+			Module:             "APP",
+			NegativeBoundaries: []string{"Users without PERM_MODEL permissions receive HTTP 403; anonymous visitors redirect to /accounts/login."},
+		},
 		Scope:        MODELScope,
 		Policy:       accounts.WebPolicy[MODEL](deps.Accounts, "PERM_MODEL", MODELPolicy{}),
 		LoginURL:     "/accounts/login",
@@ -680,10 +701,13 @@ import (
 ` + appImport + `
 	"MODULE/project"
 	"github.com/cicadalabsmv/cicadel/pkg/apptest"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 	"github.com/cicadalabsmv/cicadel/contrib/accounts/accountstest"
 )
 
+// cicadel:e2e WORKFLOW_ID
 func TestMODELCRUD(t *testing.T) {
+	_ = workflows.Link("WORKFLOW_ID")
 	h := apptest.StartProject(t, project.Build)
 	service := accountstest.NewService(t, h.DB)
 

@@ -58,6 +58,12 @@ go tool cicadel generate page <app>:<Name> --shell app --route /<app>/<path> --j
 - Review the generated `Scope` and `Authorize` hooks (`TODO(codegen)` comments) and tighten object/tenant policies. Check `go doc github.com/cicadalabsmv/cicadel/pkg/views` and `go tool cicadel docs extensions` for `views.List`, `views.Detail`, `views.Create`, `views.Update`, `views.Delete`, `pkg/forms/model`, `pkg/paginate`, `pkg/flash`, `pkg/htmx`.
 - **Authentication by default:** generated projects install `browser.LoginRequiredMiddleware("/accounts/login")` in `project/application.go`, so every route requires login unless explicitly marked with `urls.LoginNotRequired(...)` (or `urls.LoginNotRequiredRoutes(...)`; audited via `manage.go routes --json`). Remove that line in `project/application.go` to disable global login enforcement.
 - **Fail closed on every endpoint:** always pass a non-nil tenant/owner `Scope` and explicit `Authorize` check (or `accounts.ObjectPolicy[T]` / `accounts.AuthorizeObject[T]`). Never default to allow-all.
+- **Attach workflow requirement specs:** annotate user-facing handlers, routes (`urls.WithWorkflow`), and `views.ResourceConfig[T]` / `views.Action[T]` (`Workflow`) with unique workflow IDs (`^[A-Z][A-Z0-9_]*-[0-9]{2,}$`), lowercase role slugs, and `"As a(n) <role>, I want to <action> so that <outcome>"` stories (or mark non-user routes with `urls.InternalRoute` / `// cicadel:workflow-internal`). Regenerate and validate living catalogs under `agentdocs/workflows/`:
+
+```sh
+go tool cicadel workflows generate
+go tool cicadel workflows check --strict --json
+```
 - **API token scopes default to route permissions:** when `api.Route.Scopes` is empty and `Route.Permission` is set, the required token scope defaults to `[]string{Route.Permission}` (e.g. `<app>_<model>.view`, `.add`, `.change`, `.delete`). `accounts.Service.CreateAPIToken` rejects `nil` or empty `scopes`. In tests, use `accountstest.TokenFor` to grant permissions and mint a matching scoped Bearer token in one call; on `403`, enable debug logging (`slog.LevelDebug`) to inspect `reason` (`missing_permission` vs `missing_scope`).
 - Import HTTP middleware from `github.com/cicadalabsmv/cicadel/pkg/middleware/<name>` (`bodylimit`, `canonical`, `compress`, `cors`, `errorpages`, `ratelimit`, or `timeouts`).
 - Wrap browser mutation routes with `browser.Middleware` and `browser.RequireLogin` where needed. Render `sessions.CSRFToken` inside a hidden `csrf_token` field on every HTML POST form (`ui/form.CSRF`).
@@ -118,17 +124,32 @@ per-run bearer token from the private discovery file as described in
 
 Use `h := apptest.StartProject(t, project.Build)` with `h.Client` (`Get`, `PostForm`, `SubmitForm`, `PostMultipart`, `SubmitMultipart`, `CSRFToken`), `h.AssertCRUD`, and `apptest.AssertSiteSmoke` for HTTP coverage. The harness defaults to an isolated SQLite file. Set `CICADEL_TEST_DATABASE_URL` for PostgreSQL conformance and PostgreSQL-specific behavior.
 
+For real-browser verification without Node.js, write `pkg/apptest/e2e` tests linked to workflow IDs via `suite.Workflow(e2e.WorkflowMeta{ID: "...", ...})` using `e2e.NewSuite`, `WithRoleContext`, semantic locators (`ByRole`, `ByLabel`, `ByText`, `ByTestID`, `page.Kit()`), automatic runtime health monitoring, and security assertions (`AssertPrivateNoStore`, `AssertAnonymousRedirects`, `AssertTenantIsolated`, `AssertRoleDeniedRoute`). See `docs/workflows-and-e2e.md` (`go tool cicadel docs workflows-and-e2e`).
+
 - Test unauthenticated access (redirect/403), unauthorized/cross-tenant access (403), missing/invalid CSRF rejection, invalid form validation (422), optimistic-locking conflicts (409), persisted database state, and query counts (`postgres.Capture`).
-- Run the unified verification gate (or individual commands when unavailable in older releases) until clean:
+- Keep `agentdocs/workflows/` in sync with source specs, check workflow coverage and RBAC/parity anomalies (or inspect via the read-only `cicadel_workflows` MCP tool), and run fast headless E2E tests (and optional chaptered video recording for UI review):
+
+```sh
+go tool cicadel workflows generate
+go tool cicadel workflows check --strict --json
+go tool cicadel e2e install --check --json
+go tool cicadel e2e test --race
+go tool cicadel e2e record --json
+go tool cicadel e2e gallery --serve
+```
+
+- Run the unified verification gate (add `--strict --e2e` when enforcing strict workflow specs and running browser E2E tests in one pass):
 
 ```sh
 go tool cicadel verify --json
+go tool cicadel verify --strict --e2e --json
 ```
 
 Individual fallback checks:
 
 ```sh
 go tool cicadel ui check --json
+go tool cicadel workflows check --json
 go run manage.go makemigrations <app> --check
 go run manage.go check --skip-db
 go run manage.go check
