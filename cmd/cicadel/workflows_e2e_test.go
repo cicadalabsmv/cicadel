@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -580,4 +581,60 @@ func TestVerifyCLIE2EFlag(t *testing.T) {
 	if !hasWorkflowSpecs || !hasE2ETests {
 		t.Fatalf("expected workflow_specs(ok) and e2e_tests(skipped) in stages: %+v", payload.Stages)
 	}
+}
+
+func TestE2EGoWorkEnvDetection(t *testing.T) {
+	baseEnv := []string{"PATH=" + os.Getenv("PATH")}
+
+	t.Run("workspace module subdirectory keeps GOWORK active", func(t *testing.T) {
+		articlesDir, err := filepath.Abs(filepath.Join("..", "..", "examples", "articles"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !coveredByGoWork(articlesDir) {
+			t.Fatalf("expected %s to be covered by enclosing go.work", articlesDir)
+		}
+		env := applyE2EGoWorkEnv(baseEnv, articlesDir)
+		if slices.Contains(env, "GOWORK=off") {
+			t.Fatalf("expected GOWORK to remain active for %s, got GOWORK=off", articlesDir)
+		}
+	})
+
+	t.Run("standalone temp project outside workspace sets GOWORK=off", func(t *testing.T) {
+		standalone := t.TempDir()
+		writeCLIFile(t, filepath.Join(standalone, "go.mod"), "module example.com/standalone\n\ngo 1.26.12\n")
+		if coveredByGoWork(standalone) {
+			t.Fatalf("expected %s NOT to be covered by go.work", standalone)
+		}
+		env := applyE2EGoWorkEnv(baseEnv, standalone)
+		if !slices.Contains(env, "GOWORK=off") {
+			t.Fatalf("expected GOWORK=off for standalone project %s, got %v", standalone, env)
+		}
+	})
+
+	t.Run("standalone nested module not listed in ancestor go.work sets GOWORK=off", func(t *testing.T) {
+		ws := t.TempDir()
+		writeCLIFile(t, filepath.Join(ws, "go.work"), "go 1.26.12\n\nuse (\n\t.\n)\n")
+		writeCLIFile(t, filepath.Join(ws, "go.mod"), "module example.com/root\n\ngo 1.26.12\n")
+		subPkg := filepath.Join(ws, "examples", "inroot")
+		if err := os.MkdirAll(subPkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		unlistedMod := filepath.Join(ws, "examples", "separate")
+		writeCLIFile(t, filepath.Join(unlistedMod, "go.mod"), "module example.com/separate\n\ngo 1.26.12\n")
+
+		if !coveredByGoWork(subPkg) {
+			t.Fatalf("expected workspace subdir %s to be covered by go.work", subPkg)
+		}
+		if slices.Contains(applyE2EGoWorkEnv(baseEnv, subPkg), "GOWORK=off") {
+			t.Fatalf("expected workspace subdir %s not to set GOWORK=off", subPkg)
+		}
+
+		if coveredByGoWork(unlistedMod) {
+			t.Fatalf("expected separate module %s not in go.work use list to be excluded", unlistedMod)
+		}
+		if !slices.Contains(applyE2EGoWorkEnv(baseEnv, unlistedMod), "GOWORK=off") {
+			t.Fatalf("expected separate module %s to set GOWORK=off", unlistedMod)
+		}
+	})
 }

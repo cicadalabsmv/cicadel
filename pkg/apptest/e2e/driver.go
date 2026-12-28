@@ -36,10 +36,13 @@ const (
 )
 
 // PageEvent carries diagnostic and lifecycle notifications from a BrowserPage.
+// Path holds only a sanitized URL pathname (never query strings or credentials)
+// when an associated resource URL is available.
 type PageEvent struct {
 	Kind         PageEventKind
 	Message      string
 	URL          string
+	Path         string
 	Status       int
 	Headers      map[string]string
 	ResourceType string

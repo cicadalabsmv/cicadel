@@ -388,6 +388,118 @@ func TestHealthMonitorRuntimeDOMAndSecretRedaction(t *testing.T) {
 	}
 }
 
+func TestHealthMonitorFavicon404IgnoredByDefaultAndOptInFail(t *testing.T) {
+	t.Parallel()
+
+	t.Run("favicon 404 console and network errors ignored by default", func(t *testing.T) {
+		t.Parallel()
+		fd := newFakeDriver()
+		bp := &fakePage{d: fd}
+		hm := newHealthMonitor(bp, HealthOptions{})
+		defer hm.close()
+
+		fd.emit(PageEvent{
+			Kind:    EventConsoleError,
+			Message: "Failed to load resource: the server responded with a status of 404 (Not Found)",
+			Path:    "/favicon.ico",
+		})
+		fd.emit(PageEvent{
+			Kind:      EventNetworkFailed,
+			Path:      "/favicon.ico",
+			ErrorText: "net::ERR_FILE_NOT_FOUND",
+		})
+
+		if got := hm.RuntimeViolations(); len(got) != 0 {
+			t.Fatalf("expected favicon 404 noise to be ignored by default, got: %v", got)
+		}
+
+		// Opting into FailOnFaviconError surfaces the favicon errors.
+		hm.SetOptions(HealthOptions{FailOnFaviconError: true})
+		got := hm.RuntimeViolations()
+		if len(got) != 2 {
+			t.Fatalf("expected 2 violations with FailOnFaviconError=true, got: %v", got)
+		}
+		if got[0].Kind != "console_error" || !strings.Contains(got[0].Detail, "/favicon.ico") {
+			t.Errorf("unexpected favicon console violation: %+v", got[0])
+		}
+		if got[1].Kind != "network_failure" || !strings.Contains(got[1].Detail, "/favicon.ico") {
+			t.Errorf("unexpected favicon network violation: %+v", got[1])
+		}
+	})
+
+	t.Run("non-favicon 404 console errors and favicon 500 still fail health checks", func(t *testing.T) {
+		t.Parallel()
+		fd := newFakeDriver()
+		bp := &fakePage{d: fd}
+		hm := newHealthMonitor(bp, HealthOptions{})
+		defer hm.close()
+
+		fd.emit(PageEvent{
+			Kind:    EventConsoleError,
+			Message: "Failed to load resource: the server responded with a status of 404 (Not Found)",
+			Path:    "/static/missing.css",
+		})
+		fd.emit(PageEvent{
+			Kind:    EventConsoleError,
+			Message: "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+			Path:    "/favicon.ico",
+		})
+		fd.emit(PageEvent{
+			Kind:    EventConsoleError,
+			Message: "Uncaught error without URL",
+		})
+
+		got := hm.RuntimeViolations()
+		if len(got) != 3 {
+			t.Fatalf("expected 3 runtime violations, got %d: %v", len(got), got)
+		}
+		if !strings.Contains(got[0].Detail, "/static/missing.css") {
+			t.Errorf("expected non-favicon 404 path in detail, got: %+v", got[0])
+		}
+		if !strings.Contains(got[1].Detail, "500") || !strings.Contains(got[1].Detail, "/favicon.ico") {
+			t.Errorf("expected favicon 500 to fail health check, got: %+v", got[1])
+		}
+	})
+
+	t.Run("CDP events sanitize URL to pathname only without query or credentials", func(t *testing.T) {
+		t.Parallel()
+		p := &cdpPage{
+			listeners:    make(map[int]func(PageEvent)),
+			requestPaths: make(map[string]string),
+		}
+		var events []PageEvent
+		unsub := p.OnEvent(func(ev PageEvent) {
+			events = append(events, ev)
+		})
+		defer unsub()
+
+		p.handleCDPMessage(cdpMessage{
+			Method: "Log.entryAdded",
+			Params: json.RawMessage(`{"entry":{"level":"error","text":"Failed to load resource: the server responded with a status of 404 (Not Found)","url":"http://user:secretpass@127.0.0.1:8080/favicon.ico?token=SECRET_TOKEN#frag"}}`),
+		})
+		p.handleCDPMessage(cdpMessage{
+			Method: "Network.requestWillBeSent",
+			Params: json.RawMessage(`{"requestId":"req-1","request":{"url":"http://user:secretpass@127.0.0.1:8080/favicon.ico?sig=SECRET_SIG"}}`),
+		})
+		p.handleCDPMessage(cdpMessage{
+			Method: "Network.loadingFailed",
+			Params: json.RawMessage(`{"requestId":"req-1","errorText":"net::ERR_FAILED","canceled":false,"type":"Other"}`),
+		})
+
+		if len(events) != 2 {
+			t.Fatalf("expected 2 emitted events, got %d: %+v", len(events), events)
+		}
+		for i, ev := range events {
+			if ev.Path != "/favicon.ico" {
+				t.Errorf("event[%d].Path = %q, want /favicon.ico", i, ev.Path)
+			}
+			if strings.Contains(ev.Path, "secretpass") || strings.Contains(ev.Path, "SECRET_") {
+				t.Fatalf("event[%d].Path leaked secrets: %q", i, ev.Path)
+			}
+		}
+	})
+}
+
 func TestWithRoleContextTeardownOrderingAndBlankSuppression(t *testing.T) {
 	t.Parallel()
 

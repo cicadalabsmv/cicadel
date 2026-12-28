@@ -18,6 +18,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e"
 	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e/video"
 	"github.com/cicadalabsmv/cicadel/pkg/management"
+	"golang.org/x/mod/modfile"
 )
 
 const e2eUsage = "usage: cicadel e2e <install|test|record|gallery> [flags]"
@@ -221,9 +222,7 @@ func runE2ETest(ctx context.Context, args []string, out, errOut io.Writer) error
 	goArgs = append(goArgs, pkgs...)
 
 	env := setCLIEnv(os.Environ(), "CICADEL_E2E_VIDEO", "0")
-	if !cliFileExists(filepath.Join(absDir, "go.work")) {
-		env = setCLIEnv(env, "GOWORK", "off")
-	}
+	env = applyE2EGoWorkEnv(env, absDir)
 
 	cmd := exec.CommandContext(ctx, "go", goArgs...)
 	cmd.Dir = absDir
@@ -345,9 +344,7 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 	if strings.TrimSpace(*viewportRaw) != "" {
 		env = setCLIEnv(env, "CICADEL_E2E_VIEWPORT", parsedVP.Name)
 	}
-	if !cliFileExists(filepath.Join(absDir, "go.work")) {
-		env = setCLIEnv(env, "GOWORK", "off")
-	}
+	env = applyE2EGoWorkEnv(env, absDir)
 
 	cmd := exec.CommandContext(ctx, "go", goArgs...)
 	cmd.Dir = absDir
@@ -594,4 +591,87 @@ func setCLIEnv(env []string, key, value string) []string {
 func cliFileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// applyE2EGoWorkEnv preserves any explicit non-empty GOWORK in env, keeps Go
+// workspace mode active when dir's module is listed in an enclosing go.work,
+// and sets GOWORK=off for standalone modules outside any workspace.
+func applyE2EGoWorkEnv(env []string, dir string) []string {
+	for _, entry := range env {
+		if k, v, ok := strings.Cut(entry, "="); ok && k == "GOWORK" && strings.TrimSpace(v) != "" {
+			return env
+		}
+	}
+	if coveredByGoWork(dir) {
+		return env
+	}
+	return setCLIEnv(env, "GOWORK", "off")
+}
+
+func coveredByGoWork(dir string) bool {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	absDir = evalCleanPath(absDir)
+	modRoot := findGoModRoot(absDir)
+
+	for cur := absDir; ; {
+		workPath := filepath.Join(cur, "go.work")
+		data, err := os.ReadFile(workPath)
+		if err == nil {
+			wf, parseErr := modfile.ParseWork(workPath, data, nil)
+			if parseErr != nil {
+				return false
+			}
+			for _, u := range wf.Use {
+				useDir := u.Path
+				if !filepath.IsAbs(useDir) {
+					useDir = filepath.Join(cur, useDir)
+				}
+				useDir = evalCleanPath(useDir)
+				if modRoot != "" {
+					if useDir == modRoot {
+						return true
+					}
+				} else if isSameOrSubdirPath(useDir, absDir) {
+					return true
+				}
+			}
+			return false
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
+}
+
+func findGoModRoot(absDir string) string {
+	for cur := absDir; ; {
+		if cliFileExists(filepath.Join(cur, "go.mod")) {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+}
+
+func evalCleanPath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(p)
+}
+
+func isSameOrSubdirPath(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }

@@ -15,6 +15,7 @@ type HealthOptions struct {
 	AllowPageErrors       bool
 	AllowStatus500        bool
 	AllowNetworkFailures  bool
+	FailOnFaviconError    bool
 	IgnoreOverflow        bool
 	IgnoreBrokenImages    bool
 	IgnoreCSRFCheck       bool
@@ -37,17 +38,19 @@ func (v HealthViolation) String() string {
 type HealthMonitor struct {
 	page BrowserPage
 
-	mu              sync.Mutex
-	opts            HealthOptions
-	consoleErrors   []string
-	pageErrors      []string
-	status5xx       []string
-	networkFailures []string
-	lastStatus      int
-	lastHeaders     http.Header
-	navigatedToApp  bool
-	expectDeniedNav bool
-	unsub           func()
+	mu                     sync.Mutex
+	opts                   HealthOptions
+	consoleErrors          []string
+	faviconConsoleErrors   []string
+	pageErrors             []string
+	status5xx              []string
+	networkFailures        []string
+	faviconNetworkFailures []string
+	lastStatus             int
+	lastHeaders            http.Header
+	navigatedToApp         bool
+	expectDeniedNav        bool
+	unsub                  func()
 }
 
 func newHealthMonitor(bp BrowserPage, opts HealthOptions) *HealthMonitor {
@@ -88,9 +91,11 @@ func (h *HealthMonitor) Options() HealthOptions {
 func (h *HealthMonitor) Reset() {
 	h.mu.Lock()
 	h.consoleErrors = nil
+	h.faviconConsoleErrors = nil
 	h.pageErrors = nil
 	h.status5xx = nil
 	h.networkFailures = nil
+	h.faviconNetworkFailures = nil
 	h.mu.Unlock()
 }
 
@@ -132,6 +137,24 @@ func isExpectedDeniedResourceLog(msg string) bool {
 		strings.Contains(msg, "status of 404")
 }
 
+func eventPath(ev PageEvent) string {
+	if p := strings.TrimSpace(ev.Path); p != "" {
+		return sanitizeURLPath(p)
+	}
+	return sanitizeURLPath(ev.URL)
+}
+
+func isFaviconPath(path string) bool {
+	return strings.EqualFold(strings.TrimSpace(path), "/favicon.ico")
+}
+
+func isFavicon404ConsoleError(ev PageEvent, msg string) bool {
+	if !isFaviconPath(eventPath(ev)) {
+		return false
+	}
+	return strings.Contains(msg, "Failed to load resource") && strings.Contains(msg, "404")
+}
+
 func (h *HealthMonitor) handleEvent(ev PageEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -146,7 +169,16 @@ func (h *HealthMonitor) handleEvent(ev PageEvent) {
 			if h.expectDeniedNav && isExpectedDeniedResourceLog(msg) {
 				return
 			}
-			h.consoleErrors = appendBounded(h.consoleErrors, msg)
+			p := eventPath(ev)
+			detail := msg
+			if p != "" && !strings.Contains(detail, p) {
+				detail = fmt.Sprintf("%s (%s)", detail, p)
+			}
+			if isFavicon404ConsoleError(ev, msg) {
+				h.faviconConsoleErrors = appendBounded(h.faviconConsoleErrors, detail)
+				return
+			}
+			h.consoleErrors = appendBounded(h.consoleErrors, detail)
 		}
 	case EventHTTPResponse:
 		if ev.IsMainFrame {
@@ -162,18 +194,23 @@ func (h *HealthMonitor) handleEvent(ev PageEvent) {
 		}
 		if ev.Status >= 500 {
 			// Record pathname ONLY — never query strings, tokens, or credentials.
-			p := sanitizeURLPath(ev.URL)
+			p := eventPath(ev)
 			h.status5xx = appendBounded(h.status5xx, fmt.Sprintf("%d %s", ev.Status, p))
 		}
 	case EventNetworkFailed:
 		if ev.Canceled || strings.EqualFold(ev.ErrorText, "net::ERR_ABORTED") {
 			return
 		}
+		p := eventPath(ev)
 		detail := strings.TrimSpace(ev.ErrorText)
-		if p := sanitizeURLPath(ev.URL); p != "" {
+		if p != "" {
 			detail = strings.TrimSpace(detail + " " + p)
 		}
 		if detail != "" {
+			if isFaviconPath(p) {
+				h.faviconNetworkFailures = appendBounded(h.faviconNetworkFailures, detail)
+				return
+			}
 			h.networkFailures = appendBounded(h.networkFailures, detail)
 		}
 	case EventFrameNavigated:
@@ -199,6 +236,11 @@ func (h *HealthMonitor) RuntimeViolations() []HealthViolation {
 		for _, m := range h.consoleErrors {
 			out = append(out, HealthViolation{Kind: "console_error", Detail: m})
 		}
+		if h.opts.FailOnFaviconError {
+			for _, m := range h.faviconConsoleErrors {
+				out = append(out, HealthViolation{Kind: "console_error", Detail: m})
+			}
+		}
 	}
 	if !h.opts.AllowStatus500 {
 		for _, m := range h.status5xx {
@@ -208,6 +250,11 @@ func (h *HealthMonitor) RuntimeViolations() []HealthViolation {
 	if !h.opts.AllowNetworkFailures {
 		for _, m := range h.networkFailures {
 			out = append(out, HealthViolation{Kind: "network_failure", Detail: m})
+		}
+		if h.opts.FailOnFaviconError {
+			for _, m := range h.faviconNetworkFailures {
+				out = append(out, HealthViolation{Kind: "network_failure", Detail: m})
+			}
 		}
 	}
 	return out

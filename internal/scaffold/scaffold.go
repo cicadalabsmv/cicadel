@@ -421,7 +421,7 @@ func seedE2EUsers(t testing.TB, suite *e2e.Suite, personas map[string]e2e.Person
 	}
 }
 
-func TestHomeE2E(t *testing.T) {
+func TestE2EHome(t *testing.T) {
 	chromePath, err := e2e.FindChrome("")
 	if err != nil {
 		t.Skipf("skipping browser E2E test (Chrome not found: %v); run ` + "`go tool cicadel e2e install`" + ` to enable headless browser E2E", err)

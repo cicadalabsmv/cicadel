@@ -4,7 +4,7 @@
 
 - **Total Workflows:** 10
 - **Roles:** 2
-- **Internal Routes:** 3
+- **Internal Routes:** 2
 - **E2E Coverage:** 10 Full, 0 Partial, 0 None (100% Full)
 
 ## Role Index

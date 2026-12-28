@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/cicadalabsmv/cicadel/pkg/uic"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 )
 
 // FileAction describes the disposition of one planned or written file.
@@ -212,4 +213,33 @@ func writeAtomicFile(path string, content []byte) error {
 		_ = os.Remove(tmpName)
 	}
 	return err
+}
+
+func refreshWorkflowCatalog(projectRoot string) ([]string, error) {
+	catalogDir := filepath.Join(projectRoot, "agentdocs", "workflows")
+	info, err := os.Stat(catalogDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
+	res, err := workflows.Generate(workflows.GenerateOptions{Dir: projectRoot})
+	if err != nil {
+		return nil, fmt.Errorf("codegen: refresh agentdocs/workflows: %w", err)
+	}
+	var changed []string
+	for _, f := range res.Files {
+		switch f.Action {
+		case "created", "updated", "removed":
+			changed = append(changed, fmt.Sprintf("agentdocs/workflows/%s (%s)", f.Path, f.Action))
+		}
+	}
+	if len(changed) == 0 {
+		return nil, nil
+	}
+	return []string{"refreshed workflow catalog: " + strings.Join(changed, ", ")}, nil
 }

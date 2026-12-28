@@ -25,6 +25,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/ui"
 	"github.com/cicadalabsmv/cicadel/pkg/uic"
 	"github.com/cicadalabsmv/cicadel/pkg/workflows"
+	"golang.org/x/mod/modfile"
 )
 
 // Options configures a closed-loop verify run.
@@ -875,10 +876,88 @@ func compactMessage(s string, maxRunes int) string {
 func goCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
-	if !fileExists(filepath.Join(dir, "go.work")) {
-		cmd.Env = append(os.Environ(), "GOWORK=off")
-	}
+	cmd.Env = applyGoWorkEnv(os.Environ(), dir)
 	return cmd
+}
+
+func applyGoWorkEnv(env []string, dir string) []string {
+	for _, entry := range env {
+		if k, v, ok := strings.Cut(entry, "="); ok && k == "GOWORK" && strings.TrimSpace(v) != "" {
+			return env
+		}
+	}
+	if coveredByGoWork(dir) {
+		return env
+	}
+	return setEnvVar(env, "GOWORK", "off")
+}
+
+func coveredByGoWork(dir string) bool {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	absDir = evalCleanPath(absDir)
+	modRoot := findGoModRoot(absDir)
+
+	for cur := absDir; ; {
+		workPath := filepath.Join(cur, "go.work")
+		data, err := os.ReadFile(workPath)
+		if err == nil {
+			wf, parseErr := modfile.ParseWork(workPath, data, nil)
+			if parseErr != nil {
+				return false
+			}
+			for _, u := range wf.Use {
+				useDir := u.Path
+				if !filepath.IsAbs(useDir) {
+					useDir = filepath.Join(cur, useDir)
+				}
+				useDir = evalCleanPath(useDir)
+				if modRoot != "" {
+					if useDir == modRoot {
+						return true
+					}
+				} else if isSameOrSubdirPath(useDir, absDir) {
+					return true
+				}
+			}
+			return false
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
+}
+
+func findGoModRoot(absDir string) string {
+	for cur := absDir; ; {
+		if fileExists(filepath.Join(cur, "go.mod")) {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+}
+
+func evalCleanPath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(p)
+}
+
+func isSameOrSubdirPath(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func fileExists(path string) bool {

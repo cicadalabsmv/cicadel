@@ -965,3 +965,85 @@ func Models() []cicadel.Model {
 		t.Fatalf("workflows.Check(bridge) failed: ok=%v summary=%+v findings=%+v", bridgeRep.OK, bridgeRep.Summary, bridgeRep.Findings)
 	}
 }
+
+func TestGenerateCRUDAndPageAutoRefreshWorkflowCatalog(t *testing.T) {
+	t.Parallel()
+	root := setupSampleApp(t)
+
+	// Seed an existing agentdocs/workflows catalog directory as startproject does.
+	if _, err := workflows.Generate(workflows.GenerateOptions{Dir: root}); err != nil {
+		t.Fatalf("initial workflows.Generate: %v", err)
+	}
+	readmePath := filepath.Join(root, "agentdocs", "workflows", "README.md")
+	initialReadme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatalf("read initial README.md: %v", err)
+	}
+
+	// Dry-run must NOT touch agentdocs/workflows.
+	dryOpts := codegen.DefaultCRUDOptions("books:Book")
+	dryOpts.ProjectRoot = root
+	dryOpts.DryRun = true
+	if _, err := codegen.GenerateCRUD(dryOpts); err != nil {
+		t.Fatalf("GenerateCRUD dry-run: %v", err)
+	}
+	afterDryReadme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterDryReadme) != string(initialReadme) {
+		t.Fatal("GenerateCRUD dry-run modified agentdocs/workflows/README.md")
+	}
+
+	// Real GenerateCRUD refreshes agentdocs/workflows automatically so strict CheckDocs passes immediately.
+	crudOpts := codegen.DefaultCRUDOptions("books:Book")
+	crudOpts.ProjectRoot = root
+	crudRep, err := codegen.GenerateCRUD(crudOpts)
+	if err != nil {
+		t.Fatalf("GenerateCRUD: %v", err)
+	}
+	if !strings.Contains(strings.Join(crudRep.Notes, "\n"), "refreshed workflow catalog:") {
+		t.Errorf("expected GenerateCRUD notes to record workflow catalog refresh, got: %v", crudRep.Notes)
+	}
+	checkAfterCRUD, err := workflows.Check(workflows.CheckOptions{
+		Dir:       root,
+		Strict:    true,
+		CheckDocs: true,
+	})
+	if err != nil {
+		t.Fatalf("workflows.Check after GenerateCRUD: %v", err)
+	}
+	if !checkAfterCRUD.OK || checkAfterCRUD.Summary.Errors != 0 || checkAfterCRUD.Summary.Warnings != 0 {
+		t.Fatalf("expected strict workflows.Check with CheckDocs=true to pass right after GenerateCRUD, got: ok=%v summary=%+v findings=%+v",
+			checkAfterCRUD.OK, checkAfterCRUD.Summary, checkAfterCRUD.Findings)
+	}
+
+	// Real GeneratePage (adding a new public role) also refreshes agentdocs/workflows automatically.
+	pageRep, err := codegen.GeneratePage(codegen.PageOptions{
+		ProjectRoot: root,
+		Target:      "books:Landing",
+		Shell:       "marketing",
+		Route:       "/books/landing",
+	})
+	if err != nil {
+		t.Fatalf("GeneratePage: %v", err)
+	}
+	if !strings.Contains(strings.Join(pageRep.Notes, "\n"), "refreshed workflow catalog:") {
+		t.Errorf("expected GeneratePage notes to record workflow catalog refresh, got: %v", pageRep.Notes)
+	}
+	if _, err := os.Stat(filepath.Join(root, "agentdocs", "workflows", "public.md")); err != nil {
+		t.Fatalf("expected GeneratePage to auto-create agentdocs/workflows/public.md: %v", err)
+	}
+	checkAfterPage, err := workflows.Check(workflows.CheckOptions{
+		Dir:       root,
+		Strict:    true,
+		CheckDocs: true,
+	})
+	if err != nil {
+		t.Fatalf("workflows.Check after GeneratePage: %v", err)
+	}
+	if !checkAfterPage.OK || checkAfterPage.Summary.Errors != 0 || checkAfterPage.Summary.Warnings != 0 {
+		t.Fatalf("expected strict workflows.Check with CheckDocs=true to pass right after GeneratePage, got: ok=%v summary=%+v findings=%+v",
+			checkAfterPage.OK, checkAfterPage.Summary, checkAfterPage.Findings)
+	}
+}

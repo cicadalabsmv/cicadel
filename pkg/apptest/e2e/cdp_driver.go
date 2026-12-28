@@ -242,12 +242,13 @@ func (bc *cdpContext) NewPage(ctx context.Context) (BrowserPage, error) {
 	}
 
 	p := &cdpPage{
-		ctx:       bc,
-		conn:      bc.driver.conn,
-		targetID:  created.TargetID,
-		sessionID: attached.SessionID,
-		frameID:   created.TargetID,
-		listeners: make(map[int]func(PageEvent)),
+		ctx:          bc,
+		conn:         bc.driver.conn,
+		targetID:     created.TargetID,
+		sessionID:    attached.SessionID,
+		frameID:      created.TargetID,
+		listeners:    make(map[int]func(PageEvent)),
+		requestPaths: make(map[string]string),
 	}
 	p.unsubCDP = bc.driver.conn.subscribe(p.sessionID, p.handleCDPMessage)
 
@@ -304,15 +305,42 @@ type cdpPage struct {
 	sessionID string
 	unsubCDP  func()
 
-	mu         sync.Mutex
-	closed     bool
-	frameID    string
-	loaded     bool
-	currentURL string
-	nextSub    int
-	listeners  map[int]func(PageEvent)
-	onFrame    func(ScreencastFrame)
-	recording  bool
+	mu           sync.Mutex
+	closed       bool
+	frameID      string
+	loaded       bool
+	currentURL   string
+	nextSub      int
+	listeners    map[int]func(PageEvent)
+	requestPaths map[string]string
+	onFrame      func(ScreencastFrame)
+	recording    bool
+}
+
+func (p *cdpPage) rememberRequestPath(requestID, path string) {
+	if requestID == "" || path == "" {
+		return
+	}
+	p.mu.Lock()
+	if p.requestPaths == nil {
+		p.requestPaths = make(map[string]string)
+	}
+	if len(p.requestPaths) >= 1024 {
+		clear(p.requestPaths)
+	}
+	p.requestPaths[requestID] = path
+	p.mu.Unlock()
+}
+
+func (p *cdpPage) takeRequestPath(requestID string) string {
+	if requestID == "" {
+		return ""
+	}
+	p.mu.Lock()
+	path := p.requestPaths[requestID]
+	delete(p.requestPaths, requestID)
+	p.mu.Unlock()
+	return path
 }
 
 func (p *cdpPage) call(ctx context.Context, method string, args cdpParams, out any) error {
@@ -405,6 +433,7 @@ func (p *cdpPage) handleCDPMessage(msg cdpMessage) {
 			Entry struct {
 				Level string `json:"level"`
 				Text  string `json:"text"`
+				URL   string `json:"url"`
 			} `json:"entry"`
 		}
 		if err := json.Unmarshal(msg.Params, &ev); err != nil {
@@ -414,8 +443,21 @@ func (p *cdpPage) handleCDPMessage(msg cdpMessage) {
 			p.emit(PageEvent{
 				Kind:    EventConsoleError,
 				Message: ev.Entry.Text,
+				Path:    sanitizeURLPath(ev.Entry.URL),
 			})
 		}
+
+	case "Network.requestWillBeSent":
+		var ev struct {
+			RequestID string `json:"requestId"`
+			Request   struct {
+				URL string `json:"url"`
+			} `json:"request"`
+		}
+		if err := json.Unmarshal(msg.Params, &ev); err != nil {
+			return
+		}
+		p.rememberRequestPath(ev.RequestID, sanitizeURLPath(ev.Request.URL))
 
 	case "Network.responseReceived":
 		var ev struct {
@@ -440,14 +482,25 @@ func (p *cdpPage) handleCDPMessage(msg cdpMessage) {
 		p.emit(PageEvent{
 			Kind:         EventHTTPResponse,
 			URL:          ev.Response.URL,
+			Path:         sanitizeURLPath(ev.Response.URL),
 			Status:       ev.Response.Status,
 			Headers:      headers,
 			ResourceType: ev.Type,
 			IsMainFrame:  isMain,
 		})
 
+	case "Network.loadingFinished":
+		var ev struct {
+			RequestID string `json:"requestId"`
+		}
+		if err := json.Unmarshal(msg.Params, &ev); err != nil {
+			return
+		}
+		_ = p.takeRequestPath(ev.RequestID)
+
 	case "Network.loadingFailed":
 		var ev struct {
+			RequestID string `json:"requestId"`
 			ErrorText string `json:"errorText"`
 			Canceled  bool   `json:"canceled"`
 			Type      string `json:"type"`
@@ -457,6 +510,7 @@ func (p *cdpPage) handleCDPMessage(msg cdpMessage) {
 		}
 		p.emit(PageEvent{
 			Kind:         EventNetworkFailed,
+			Path:         p.takeRequestPath(ev.RequestID),
 			ErrorText:    ev.ErrorText,
 			Canceled:     ev.Canceled,
 			ResourceType: ev.Type,
@@ -783,6 +837,7 @@ func (p *cdpPage) Close() error {
 	p.recording = false
 	p.onFrame = nil
 	p.listeners = nil
+	p.requestPaths = nil
 	unsub := p.unsubCDP
 	p.unsubCDP = nil
 	p.mu.Unlock()

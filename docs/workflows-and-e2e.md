@@ -356,7 +356,9 @@ Run multi-role flows without cookie leakage using two helpers:
 Every `Page` owns an automatic `HealthMonitor` checking:
 
 - Uncaught JavaScript exceptions (`page_error`) and `console.error` logs
-  (`console_error`).
+  (`console_error`). Browser `/favicon.ico` 404 resource/network noise is
+  ignored by default; set `HealthOptions{FailOnFaviconError: true}` to report
+  it.
 - HTTP `>= 500` responses (`http_5xx`), recording **pathname only** so query
   strings and tokens never enter diagnostics.
 - Failed network requests (`network_failure`), ignoring intentional

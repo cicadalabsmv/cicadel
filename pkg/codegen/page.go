@@ -74,6 +74,13 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 	if err != nil {
 		return GenerateReport{}, err
 	}
+	if !opts.DryRun {
+		wfNotes, err := refreshWorkflowCatalog(opts.ProjectRoot)
+		if err != nil {
+			return GenerateReport{}, err
+		}
+		notes = append(notes, wfNotes...)
+	}
 
 	routeInstruction := fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go) and supply Authorize if access should be restricted further. Projects enable LoginRequiredMiddleware by default; wrap with urls.LoginNotRequired(%sPageRoute(cfg)) only if this page should be accessible anonymously.", pageName, appName, pageName)
 	if shell == "marketing" || shell == "auth" {

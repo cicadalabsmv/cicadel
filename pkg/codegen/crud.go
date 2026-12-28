@@ -204,6 +204,13 @@ func GenerateCRUD(opts CRUDOptions) (GenerateReport, error) {
 	if err != nil {
 		return GenerateReport{}, err
 	}
+	if !opts.DryRun {
+		wfNotes, err := refreshWorkflowCatalog(opts.ProjectRoot)
+		if err != nil {
+			return GenerateReport{}, err
+		}
+		notes = append(notes, wfNotes...)
+	}
 
 	addNextCmd("go run manage.go migrate")
 	addNextCmd("go run manage.go syncpermissions")

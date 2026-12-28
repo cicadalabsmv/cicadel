@@ -57,10 +57,17 @@ func TestStartProjectAndCRUDWorkflowsCheckClean(t *testing.T) {
 		if err != nil {
 			t.Fatalf("missing project/e2e_test.go: %v", err)
 		}
-		for _, want := range []string{"e2e.FindChrome", "e2e.DefaultTenants()", "e2e.NewSuite", "e2e.WorkflowMeta{", `"HOME-01"`} {
-			if !strings.Contains(string(e2eBytes), want) {
+		e2eSrc := string(e2eBytes)
+		for _, want := range []string{"func TestE2EHome(", "e2e.FindChrome", "e2e.DefaultTenants()", "e2e.NewSuite", "e2e.WorkflowMeta{", `"HOME-01"`} {
+			if !strings.Contains(e2eSrc, want) {
 				t.Errorf("project/e2e_test.go missing %q", want)
 			}
+		}
+		if strings.Contains(e2eSrc, "TestHomeE2E") {
+			t.Errorf("project/e2e_test.go must not emit legacy TestHomeE2E name")
+		}
+		if strings.HasPrefix("TestE2EHome", "TestHome") {
+			t.Fatal("TestE2EHome must not be prefix-matched by TestHome")
 		}
 
 		if out, err := exec.Command("gofmt", "-l", dest).CombinedOutput(); err != nil || len(out) != 0 {
@@ -210,12 +217,12 @@ func TestStartProjectE2ESkipsCleanlyWithoutChrome(t *testing.T) {
 	run(baseEnv, edits...)
 	run(baseEnv, "mod", "tidy")
 
-	// Simulate headless CI without Chrome: go test ./... must still pass and skip TestHomeE2E with an actionable hint.
+	// Simulate headless CI without Chrome: go test ./... must still pass and skip TestE2EHome with an actionable hint.
 	out := run(map[string]string{
 		"GOWORK":              "off",
 		"CICADEL_CHROME_PATH": filepath.Join(t.TempDir(), "missing-chrome"),
 	}, "test", "-v", "./...")
-	if !strings.Contains(out, "--- SKIP: TestHomeE2E") || !strings.Contains(out, "cicadel e2e install") {
-		t.Fatalf("expected TestHomeE2E to skip with install hint when Chrome is absent:\n%s", out)
+	if !strings.Contains(out, "--- SKIP: TestE2EHome") || !strings.Contains(out, "cicadel e2e install") {
+		t.Fatalf("expected TestE2EHome to skip with install hint when Chrome is absent:\n%s", out)
 	}
 }
