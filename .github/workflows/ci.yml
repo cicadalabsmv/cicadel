@@ -1,5 +1,35 @@
 name: CI
-on: [push, pull_request, workflow_call]
+on:
+  push:
+    paths:
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'go.work'
+      - 'go.work.sum'
+      - 'cmd/**'
+      - 'pkg/**'
+      - 'internal/**'
+      - 'contrib/**'
+      - 'examples/**'
+      - 'docs/*.go'
+      - '!**.md'
+  pull_request:
+    paths:
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'go.work'
+      - 'go.work.sum'
+      - 'cmd/**'
+      - 'pkg/**'
+      - 'internal/**'
+      - 'contrib/**'
+      - 'examples/**'
+      - 'docs/*.go'
+      - '!**.md'
+  workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
