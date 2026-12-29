@@ -81,18 +81,20 @@ func (DiagramAsset) TableName() string { return "site_diagram_assets" }
 
 // BenchmarkRow stores one row from website/data/benchmarks.json.
 type BenchmarkRow struct {
-	ID       int64   `gorm:"primaryKey"`
-	Position int     `gorm:"not null"`
-	Name     string  `gorm:"not null"`
-	Config   string  `gorm:"not null"`
-	RPS      float64 `gorm:"column:rps;not null"`
-	P95      float64 `gorm:"column:p95;not null"`
+	ID         int64   `gorm:"primaryKey"`
+	Position   int     `gorm:"not null"`
+	Name       string  `gorm:"not null"`
+	Config     string  `gorm:"not null"`
+	RPS        float64 `gorm:"column:rps;not null"`
+	P95        float64 `gorm:"column:p95;not null"`
+	PreKneeP50 float64 `gorm:"column:pre_knee_p50"`
+	PreKneeP99 float64 `gorm:"column:pre_knee_p99"`
 }
 
 func (BenchmarkRow) TableName() string { return "site_benchmark_rows" }
 
-// SiteSetting stores homepage metadata assets (Cicada ASCII art, showcase
-// snippets, root LLM exports) so request handlers remain purely DB-backed.
+// SiteSetting stores highlighted showcase snippets and root LLM exports
+// so request handlers remain purely DB-backed.
 type SiteSetting struct {
 	ID    int64  `gorm:"primaryKey"`
 	Key   string `gorm:"uniqueIndex;not null"`
@@ -200,6 +202,8 @@ func MigrationState() migrations.State {
 					{Name: "config", Type: "text", NotNull: true},
 					{Name: "rps", Type: "float64", NotNull: true},
 					{Name: "p95", Type: "float64", NotNull: true},
+					{Name: "pre_knee_p50", Type: "float64"},
+					{Name: "pre_knee_p99", Type: "float64"},
 				},
 			},
 			{

@@ -1,7 +1,7 @@
 {
   "speed": [
-    {"name": "Cicadel", "config": "tuned", "rps": 11217.6, "p95": 254.00},
-    {"name": "Cicadel", "config": "defaults", "rps": 8547, "p95": 339.83},
-    {"name": "Vanilla Django", "config": "6.1", "rps": 1395.9, "p95": 139.49}
+    {"name": "Cicadel", "config": "tuned", "rps": 11217.6, "p95": 254.00, "pre_knee_p50": 0.69, "pre_knee_p99": 70.77},
+    {"name": "Cicadel", "config": "defaults", "rps": 8547, "p95": 339.83, "pre_knee_p50": 0.57, "pre_knee_p99": 98.95},
+    {"name": "Vanilla Django", "config": "6.1.3", "rps": 1395.9, "p95": 139.49, "pre_knee_p50": 4.31, "pre_knee_p99": 104.04}
   ]
 }

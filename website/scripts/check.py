@@ -82,24 +82,70 @@ class Homepage(HTMLParser):
 def check_homepage(version):
     path = PUBLIC / 'en' / version / 'index.html'
     home = Homepage(path)
+    has_video = version == 'dev' or tuple(map(int, version.split('-')[0].split('.')[:2])) >= (0, 2)
+    html = path.read_text()
+    main = html.split('<main ', 1)[1].split('</main>', 1)[0]
+    prefix = f'/en/{version}/'
+    assert all(link.startswith(prefix) for link in pages[path].links if link.startswith('/en/'))
+    if has_video:
+        assert 'workflow-review' in home.nodes and '#workflow-review' in pages[path].links
+        assert 'cicadel e2e record --viewport iphone,pixel,desktop --profile showcase --frame' in main
+        assert '/review.js' in home.assets
+        assert all(term in main for term in ('Proof-Driven Development', 'Error-driven', 'Test-driven', 'Proof-driven',
+                                             'Your tests passed.', 'switch roles',
+                                             'branded demo', 'macOS', 'iPhone', 'Google Pixel', 'chaptered'))
+        assert len(home.classes['browser']) == 1 and len(home.classes['iphone']) == 1
+        assert len(home.classes['pixel']) == 1 and home.classes['screens'][0]['aria-label']
+        assert home.nodes['review-play']['aria-label'] and home.nodes['review-time']['aria-label']
+        assert home.nodes['review-time']['type'] == 'range'
+        assert home.classes['roles'][0]['role'] == 'group' and home.classes['roles'][0]['aria-label']
+        assert re.findall(r'aria-pressed="(true|false)"', main) == ['true', 'false']
+        guides = ('topics/workflows-and-e2e/', 'howto/static-sites/')
+    else:
+        assert 'workflow-review' not in home.nodes and '/review.js' not in home.assets
+        assert not re.search(r'proof-driven|workflow-review|video|cicadel e2e|cicadel workflows|workflows-and-e2e|static[- ]sites?|staticsite', main, re.I)
+        assert '#quickstart' in pages[path].links and 'Explore the code' in main
+        guides = ('topics/testing/', 'topics/migrations/')
+    for guide in (*guides, 'intro/tutorial/', 'howto/codegen-cookbook/', 'topics/model-forms/',
+                  'howto/component-authoring/', 'howto/security-headers/', 'ref/api/'):
+        assert f'href="{prefix}{guide}"' in main, (version, guide)
     assert home.canonical == f'https://cicadel.dev/en/{version}/'
     assert home.tags.count('h1') == 1 and home.tags.count('main') == 1
     ids = {'theme', 'version', 'search-open', 'search-dialog', 'search-input', 'search-status',
            'search-close', 'search-results', 'menu-toggle', 'menu-close', 'sidebar', 'scrim',
-           'copy-status', 'documentation', 'workflow-review', 'quickstart', 'architecture', 'benchmarks'}
+           'copy-status', 'documentation', 'headline', 'quickstart', 'architecture', 'benchmarks'}
     assert ids <= home.nodes.keys(), ids - home.nodes.keys()
     assert home.nodes.keys().isdisjoint({'from-django', 'how-it-works'})
     assert home.nodes['sidebar'] in home.classes['sidebar']
     assert home.nodes['menu-toggle']['aria-controls'] == 'sidebar'
     assert home.nodes['menu-toggle']['aria-expanded'] == 'false'
     assert home.nodes['copy-status']['role'] == 'status'
-    assert home.classes['ascii-scene'][0]['aria-hidden'] == 'true'
-    assert all(name in home.classes for name in ('ascii-adult', 'ascii-shell', 'ascii-dust'))
+    assert 'go tool cicadel startproject myapp example.com/myapp' in main
+    assert 'cicada' not in home.nodes and 'ascii-scene' not in home.classes and '/cicada.js' not in home.assets
+    assert 'spark' not in home.nodes and 'spark-stage' not in home.classes
+    assert {'/spark.js', '/spark.webp', '/wings.js'}.isdisjoint(home.assets)
+    assert 'specimen' in home.classes
+    assert main.index('id="architecture"') < main.index('id="quickstart"') < main.index('id="benchmarks"') < main.index('id="documentation"')
+    if has_video:
+        assert main.index('id="workflow-review"') < main.index('id="architecture"')
+    assert 'hero-preview' not in home.classes and home.nodes.keys().isdisjoint({'wing-motion', 'wing-switch'})
+    assert all(logo['aria-hidden'] == 'true' for logo in home.classes['logo'])
+    marks = re.findall(r'<svg class="logo"[^>]*>(.*?)</svg>', html, re.S)
+    favicon = (PUBLIC / 'favicon.svg').read_text()
+    paths = re.findall(r'<path fill="([^"]+)" d="([^"]+)"', favicon)
+    assert paths and len(marks) == 2
+    for mark in marks:
+        assert re.findall(r'<path fill="([^"]+)" d="([^"]+)"', mark) == paths, 'Mismatched logo and favicon'
+    assert 'id="tab-resource"' in main and 'NewResource' in main
+    overview = main.split('id="quickstart"', 1)[0]
+    assert not re.search(r'NewResource|TenantScope|Argon2id|SHA-256|Fetch Metadata', overview)
+    for title in ('Everything built in', 'Safe by default', 'One fast Go binary', 'Built for humans &amp; agents'):
+        assert title in overview
     assert len(home.roles['tablist']) == 1 and all(t['aria-label'] for t in home.roles['tablist'])
-    assert len(home.roles['tab']) == len(home.roles['tabpanel']) == 4
-    assert len(home.classes['copy-code']) == len(home.classes['codeblock']) == 5
+    assert len(home.roles['tab']) == len(home.roles['tabpanel']) == 5
+    assert len(home.classes['copy-code']) == len(home.classes['codeblock']) == (8 if has_video else 7)
     assert all(button.get('aria-label') for button in home.classes['copy-code'])
-    for i, name in enumerate(('structure', 'jobs', 'ui', 'testing')):
+    for i, name in enumerate(('structure', 'resource', 'jobs', 'ui', 'testing')):
         tab = home.roles['tab'][i]
         first = i == 0
         assert tab['id'] == 'tab-' + name and tab['aria-selected'] == ('true' if first else 'false')
@@ -110,23 +156,38 @@ def check_homepage(version):
     benchmarks = json.loads((SITE / 'data/benchmarks.json').read_text())
     assert set(benchmarks) == {'speed'}
     assert len(home.classes['bar']) == len(benchmarks['speed']) == 3
-    assert home.tags.count('table') == 1 and home.tags.count('article') == 4
-    assert {'/app.js', '/cicada.js', '/theme.js', '/style.css', '/home.css', '/syntax.css',
+    assert home.tags.count('table') == 0 and home.tags.count('article') == 4
+    assert {'/app.js', '/favicon.svg', '/theme.js', '/style.css', '/home.css', '/syntax.css',
             '/fonts/Geist-Variable.woff2', '/fonts/GeistMono-Variable.woff2'} <= home.assets
-    assert (PUBLIC / 'cicada.svg').is_file()
-    html = path.read_text()
+    assert (PUBLIC / 'alpine.svg').is_file() and '/alpine.svg' in (PUBLIC / 'home.css').read_text()
     assert 'ZgotmplZ' not in html
     guide = f'/en/{version}/howto/benchmarks/'
     markdown = (PUBLIC / guide.lstrip('/') / 'index.md').read_text()
-    for run in benchmarks['speed']:
+    assert not re.search(r'pre-knee|p50|p95|p99|codegen-results', main, re.I)
+    chart = main.split('<ul class="chart"', 1)[1].split('</ul>', 1)[0]
+    rows = re.findall(r'<li[^>]*>(.*?)</li>', chart, re.S)
+    runs = benchmarks['speed']
+    assert len(rows) == len(runs)
+    baseline = next(run['rps'] for run in runs if run['name'] == 'Vanilla Django')
+    peak = max(run['rps'] for run in runs)
+    for row, run, bar in zip(rows, runs, home.classes['bar']):
         rps, p95 = f"{run['rps']:,.0f}", f"{run['p95']:.2f}"
-        assert rps in html and p95 in html, run
-        assert f'| {rps} | {p95} ms |' in markdown, run
-    assert '8.0×' in html and '6.1×' in html
+        pair = f"{run['pre_knee_p50']:.2f} / {run['pre_knee_p99']:.2f}"
+        name = 'Django' if run['name'] == 'Vanilla Django' else f"{run['name']} {run['config']}"
+        visible = re.sub(r'<[^>]*>', '', row)
+        assert all(value in visible for value in (name, f"{run['rps']/baseline:.1f}×", rps + ' req/s')), run
+        size = float(re.search(r'--size:([0-9.]+)', bar['style']).group(1))
+        assert abs(size - run['rps']/peak) < 0.0001
+        assert f'| Offset | {rps} | {p95} ms | {pair} ms |' in markdown, run
+    assert '8.0×' in main and '6.1×' in main and '1.0×' in main
+    assert '| Cursor | 14,134 | 199.29 ms | 0.17 / 6.88 ms |' in markdown
+    assert '13/13' in markdown and markdown.count('(`0` `.templ`)') == 2
+    for manual, resource in [(622, 100), (664, 148), (348, 79)]:
+        assert any(f'| {manual} (' in line and f'| {resource} (' in line for line in markdown.splitlines())
     assert all(link in pages[path].links for link in (
         f'/en/{version}/intro/tutorial/', f'/en/{version}/llms.txt',
         f'/en/{version}/howto/component-authoring/', f'/en/{version}/ref/api/',
-        guide + '#speed-benchmark', '#benchmarks', '#architecture',
+        guide + '#speed-benchmark', guide + '#boilerplate-reduction-benchmark', '#benchmarks', '#architecture',
         f'/en/{version}/topics/extensions/#jobs',
     ))
 
@@ -203,6 +264,13 @@ syntax = (PUBLIC / 'syntax.css').read_text()
 light = re.search(r':root\.light\s*\{([^}]*)\}', style).group(1)
 assert re.search(r'--code-bg:\s*#f6f8fa;', light, re.I)
 assert re.search(r'--code-text:\s*#1f2328;', light, re.I)
+for selector in (r':root', r':root\.light'):
+    palette = re.search(selector + r'\s*\{([^}]*)\}', style).group(1)
+    colors = dict(re.findall(r'--([\w-]+):\s*#([a-fA-F0-9]+);', palette))
+    for fg, bg in [('accent-ink', 'accent'), ('code-text', 'code-bg'),
+                   *((fg, bg) for fg in ('accent', 'text', 'muted') for bg in ('bg', 'bg-raised', 'surface'))]:
+        low, high = sorted((luminance(colors[fg]), luminance(colors[bg])))
+        assert (high + 0.05) / (low + 0.05) >= 4.5, f'Low {selector} contrast for {fg} on {bg}'
 for sheet in (style, syntax, (PUBLIC / 'home.css').read_text()):
     assert not re.search(r'@import|url\(\s*[\x22\x27]?(?:https?:)?//', sheet, re.I)
 tokens = re.findall(r'\.light \.chroma[^{}]*\{([^}]*)\}', syntax)

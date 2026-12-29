@@ -47,7 +47,7 @@ def build_and_verify(*, offline=False, skip_examples=False):
         url_cmd.append('--offline')
     run(url_cmd, cwd=SITE, step='Check absolute and repository URLs')
     run([sys.executable, 'scripts/test-versions.py'], cwd=SITE, step='Verify frozen release version isolation')
-    for script in ('app', 'theme', 'cicada'):
+    for script in ('app', 'theme', 'review'):
         run(['node', '--check', f'static/{script}.js'])
     run(['node', 'scripts/test-search.cjs'], step='Check client interactions')
     run(['npx', 'wrangler', 'deploy', '--dry-run'], step='Dry-run cicadel.dev deployment')

@@ -49,23 +49,19 @@ type navPageJSON struct {
 
 type benchmarksJSON struct {
 	Speed []struct {
-		Name   string  `json:"name"`
-		Config string  `json:"config"`
-		RPS    float64 `json:"rps"`
-		P95    float64 `json:"p95"`
+		Name       string  `json:"name"`
+		Config     string  `json:"config"`
+		RPS        float64 `json:"rps"`
+		P95        float64 `json:"p95"`
+		PreKneeP50 float64 `json:"pre_knee_p50"`
+		PreKneeP99 float64 `json:"pre_knee_p99"`
 	} `json:"speed"`
-}
-
-type cicadaJSON struct {
-	Cols  int    `json:"cols"`
-	Rows  int    `json:"rows"`
-	Art   string `json:"art"`
-	Shell string `json:"shell"`
 }
 
 type showcaseJSON struct {
 	Model     string `json:"model"`
 	Migration string `json:"migration"`
+	Resource  string `json:"resource"`
 	Job       string `json:"job"`
 	Component string `json:"component"`
 	Test      string `json:"test"`
@@ -77,7 +73,7 @@ type llmManifestEntry struct {
 }
 
 // Ingest reads all configured versions, navigation, Markdown guides,
-// supplemental sources, SVG diagrams, benchmarks, Cicada ASCII art, and
+// supplemental sources, SVG diagrams, benchmarks, and
 // showcase snippets from repoRoot and websiteDir, then atomically replaces the
 // site tables in db inside a single transaction.
 func Ingest(ctx context.Context, db *gorm.DB, repoRoot, websiteDir string) error {
@@ -102,15 +98,6 @@ func Ingest(ctx context.Context, db *gorm.DB, repoRoot, websiteDir string) error
 		return fmt.Errorf("ingest: parse benchmarks.json: %w", err)
 	}
 
-	rawCicada, err := os.ReadFile(filepath.Join(websiteDir, "data", "cicada.json"))
-	if err != nil {
-		return fmt.Errorf("ingest: read cicada.json: %w", err)
-	}
-	var cicada cicadaJSON
-	if err := json.Unmarshal(rawCicada, &cicada); err != nil {
-		return fmt.Errorf("ingest: parse cicada.json: %w", err)
-	}
-
 	rawShowcase, err := os.ReadFile(filepath.Join(websiteDir, "data", "showcase.json"))
 	if err != nil {
 		return fmt.Errorf("ingest: read showcase.json: %w", err)
@@ -120,13 +107,14 @@ func Ingest(ctx context.Context, db *gorm.DB, repoRoot, websiteDir string) error
 		return fmt.Errorf("ingest: parse showcase.json: %w", err)
 	}
 
-	// Pre-render the 5 Chroma-highlighted showcase blocks.
+	// Pre-render the Chroma-highlighted showcase blocks.
 	showcaseBlocks := map[string]string{}
 	for _, item := range []struct {
 		key, file, lang, code string
 	}{
 		{"model", "apps/tasks/models.go", "go", showcase.Model},
 		{"migration", "migrations/00001_initial.sql", "sql", showcase.Migration},
+		{"resource", "apps/tasks/views.go", "go", showcase.Resource},
 		{"job", "apps/tasks/jobs.go", "go", showcase.Job},
 		{"component", "components_task_card.templ", "go", showcase.Component},
 		{"test", "apps/tasks/app_test.go", "go", showcase.Test},
@@ -508,16 +496,17 @@ func Ingest(ctx context.Context, db *gorm.DB, repoRoot, websiteDir string) error
 	benchRows := make([]BenchmarkRow, 0, len(bench.Speed))
 	for i, r := range bench.Speed {
 		benchRows = append(benchRows, BenchmarkRow{
-			Position: i,
-			Name:     r.Name,
-			Config:   r.Config,
-			RPS:      r.RPS,
-			P95:      r.P95,
+			Position:   i,
+			Name:       r.Name,
+			Config:     r.Config,
+			RPS:        r.RPS,
+			P95:        r.P95,
+			PreKneeP50: r.PreKneeP50,
+			PreKneeP99: r.PreKneeP99,
 		})
 	}
 
 	settingsRows := []SiteSetting{
-		{Key: "cicada_json", Value: string(rawCicada)},
 		{Key: "showcase_blocks_json", Value: string(showcaseBlocksJSON)},
 		{Key: "root_llms_txt", Value: rootLLMsTxt},
 		{Key: "root_llms_full_txt", Value: devLLMsFull},

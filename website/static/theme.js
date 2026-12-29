@@ -1,8 +1,8 @@
-// Applies the saved or system theme before first paint to avoid a flash.
+// Applies the saved theme before first paint, defaulting to the calm light theme.
 (() => {
   let theme = null;
   try { theme = localStorage.getItem('cicadel-theme'); } catch {}
-  if (!theme) theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  if (!theme) theme = 'light';
   document.documentElement.classList.toggle('light', theme === 'light');
   document.documentElement.classList.add('js');
 })();

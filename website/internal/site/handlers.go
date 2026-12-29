@@ -203,6 +203,17 @@ func (h *handlers) EnIndex(w http.ResponseWriter, r *http.Request) {
 	h.renderShell(w, r, http.StatusOK, shell, ui.Fragment(body))
 }
 
+// Release names are validated during ingest. Compare the numeric components
+// so future minor releases such as 0.10 also get the new overview.
+func hasWorkflowVideo(version string) bool {
+	if version == "dev" {
+		return true
+	}
+	var major, minor int
+	_, err := fmt.Sscanf(version, "%d.%d", &major, &minor)
+	return err == nil && (major > 0 || minor >= 2)
+}
+
 func (h *handlers) VersionOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	version := urls.Param(r, "version")
@@ -212,17 +223,6 @@ func (h *handlers) VersionOverview(w http.ResponseWriter, r *http.Request) {
 			h.NotFoundPage(w, r)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	rawCicada, err := h.getSetting(ctx, "cicada_json")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	var cicada cicadaJSON
-	if err := json.Unmarshal([]byte(rawCicada), &cicada); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -264,21 +264,21 @@ func (h *handlers) VersionOverview(w http.ResponseWriter, r *http.Request) {
 			size = b.RPS / peakRPS
 		}
 		benchViews = append(benchViews, BenchmarkRowView{
-			Name:        b.Name,
+			Name:        strings.TrimPrefix(b.Name, "Vanilla "),
 			Config:      b.Config,
 			Highlighted: b.Name == "Cicadel",
 			Multiplier:  mult,
 			Size:        size,
 			RPSLabel:    formatIntComma(b.RPS),
-			P95Label:    fmt.Sprintf("%.2f", b.P95),
 		})
 	}
 
 	steps := []ShowcaseStepView{
-		{ID: "structure", Number: "01", Name: "Structure & migrations", Selected: true, TabIndex: "0", CodeHTML: blocks["model"]},
-		{ID: "jobs", Number: "02", Name: "Background jobs", Selected: false, TabIndex: "-1", CodeHTML: blocks["job"]},
-		{ID: "ui", Number: "03", Name: "Reactive UI", Selected: false, TabIndex: "-1", CodeHTML: blocks["component"]},
-		{ID: "testing", Number: "04", Name: "Built-in testing", Selected: false, TabIndex: "-1", CodeHTML: blocks["test"]},
+		{ID: "structure", Name: "Models", Selected: true, TabIndex: "0", CodeHTML: blocks["model"]},
+		{ID: "resource", Name: "Resource", TabIndex: "-1", CodeHTML: blocks["resource"]},
+		{ID: "jobs", Name: "Jobs", Selected: false, TabIndex: "-1", CodeHTML: blocks["job"]},
+		{ID: "ui", Name: "UI", Selected: false, TabIndex: "-1", CodeHTML: blocks["component"]},
+		{ID: "testing", Name: "Tests", Selected: false, TabIndex: "-1", CodeHTML: blocks["test"]},
 	}
 
 	rel := "/en/" + version + "/"
@@ -292,30 +292,17 @@ func (h *handlers) VersionOverview(w http.ResponseWriter, r *http.Request) {
 	shell.IsOverview = true
 	shell.HasMarkdownAlt = true
 
-	workflowsURL := "/en/" + version + "/topics/testing/"
-	var workflowsCount int64
-	if err := h.db.WithContext(ctx).
-		Model(&DocPage{}).
-		Where("version = ? AND group_slug = ? AND slug = ?", version, "topics", "workflows-and-e2e").
-		Count(&workflowsCount).Error; err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	hasWorkflowsGuide := workflowsCount > 0
-	if hasWorkflowsGuide {
-		workflowsURL = "/en/" + version + "/topics/workflows-and-e2e/"
+	video := hasWorkflowVideo(version)
+	if video {
+		shell.Description = "Build Go apps with PostgreSQL queues and typed components. Turn browser tests into chaptered review videos and branded demos for desktop and mobile."
 	}
 
 	home := homeBody(HomeProps{
-		Version:           version,
-		WorkflowsURL:      workflowsURL,
-		HasWorkflowsGuide: hasWorkflowsGuide,
-		CicadaCols:        cicada.Cols,
-		CicadaArt:         cicada.Art,
-		CicadaShell:       cicada.Shell,
-		ShowcaseSteps:     steps,
-		MigrationBlock:    blocks["migration"],
-		Benchmarks:        benchViews,
+		Version:          version,
+		HasWorkflowVideo: video,
+		ShowcaseSteps:    steps,
+		MigrationBlock:   blocks["migration"],
+		Benchmarks:       benchViews,
 	})
 	h.renderShell(w, r, http.StatusOK, shell, ui.Fragment(home))
 }

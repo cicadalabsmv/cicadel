@@ -56,31 +56,50 @@ import (
 
 ''' + snippets['test'] + '\n')
 
-    # The minimal model and its PostgreSQL migration are independent of the
-    # generated CRUD model, which also tracks versions and timestamps.
+    # The tenant-scoped example is separate from the generated fullstack app.
     example = tasks / 'example'
     example.mkdir()
     (example / 'tasks.go').write_text('''package example
 import (
     "context"
+    "net/http"
     "github.com/cicadalabsmv/cicadel/pkg/database"
+    "github.com/cicadalabsmv/cicadel/pkg/views"
     "github.com/cicadalabsmv/cicadel/pkg/jobs"
     "gorm.io/gorm"
 )
 
-''' + snippets['model'] + '\n\n' + snippets['job'] + '\n')
+''' + snippets['model'] + '''
+
+func taskViews(db *gorm.DB, tenantID func(*http.Request) int64, policy views.Policy[Task],
+    csrfToken func(context.Context) string) (*views.Resource[Task], error) {
+''' + snippets['resource'] + '\n}\n\n' + snippets['job'] + '\n')
     (example / '00001_initial.sql').write_text(snippets['migration'])
     (example / 'tasks_test.go').write_text('''package example
 import (
+    "context"
     _ "embed"
+    "net/http"
     "strings"
     "testing"
     "github.com/cicadalabsmv/cicadel/pkg/apptest/postgres"
+    "github.com/cicadalabsmv/cicadel/pkg/views"
     "github.com/cicadalabsmv/cicadel/pkg/jobs"
 )
 
 //go:embed 00001_initial.sql
 var migration string
+
+func tenantID(*http.Request) int64 { return 1 }
+var policy = views.PolicyAuthenticated[Task](func(*http.Request) bool { return false })
+
+func TestTaskViews(t *testing.T) {
+    if _, err := taskViews(nil, tenantID, nil, nil); err == nil || !strings.Contains(err.Error(), "Policy") {
+        t.Fatalf("missing policy: %v", err)
+    }
+    resource, err := taskViews(nil, tenantID, policy, nil)
+    if err != nil || len(resource.Routes()) == 0 { t.Fatalf("task resource: %v", err) }
+}
 
 func TestQueueTask(t *testing.T) {
     db := postgres.New(t)
@@ -88,7 +107,12 @@ func TestQueueTask(t *testing.T) {
     if !ok { t.Fatal("missing rollback") }
     if _, err := db.SQL.Exec(up); err != nil { t.Fatal(err) }
     if err := jobs.Migrate(t.Context(), db.SQL); err != nil { t.Fatal(err) }
-    if err := createTask(t.Context(), db.DB, "Ship it"); err != nil { t.Fatal(err) }
+    if _, err := taskViews(db.DB, tenantID, policy, nil); err == nil || !strings.Contains(err.Error(), "CSRFToken") {
+        t.Fatalf("missing CSRF provider: %v", err)
+    }
+    csrfToken := func(context.Context) string { return "test" }
+    if _, err := taskViews(db.DB, tenantID, policy, csrfToken); err != nil { t.Fatal(err) }
+    if err := createTask(t.Context(), db.DB, Task{Title: "Ship it", TenantID: 1}); err != nil { t.Fatal(err) }
     var count int
     err := db.SQL.QueryRow(`SELECT count(*) FROM tasks_task t JOIN river_job j
         ON j.args->>'TaskID' = t.id::text

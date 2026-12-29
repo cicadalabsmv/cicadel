@@ -57,7 +57,7 @@ function makeTabs(prefix, names) {
   });
   return list;
 }
-const tabList = makeTabs('step-', ['structure', 'jobs', 'ui', 'testing']);
+const tabList = makeTabs('step-', ['structure', 'resource', 'jobs', 'ui', 'testing']);
 doc.querySelectorAll = selector => {
   if (selector === '.copy-code') return [copyButton];
   if (selector === '[role="tablist"]') return [tabList];
@@ -200,7 +200,7 @@ vm.runInNewContext(`const scrollTo = window.scrollTo; ${fs.readFileSync(path.joi
   tabList.tabs[2].listeners.click();
   checkSelected(2);
   let active = 2;
-  for (const [key, index] of [['ArrowRight', 3], ['ArrowRight', 0], ['ArrowLeft', 3], ['Home', 0], ['End', 3]]) {
+  for (const [key, index] of [['ArrowRight', 3], ['ArrowRight', 4], ['ArrowRight', 0], ['ArrowLeft', 4], ['Home', 0], ['End', 4]]) {
     tabList.tabs[active].listeners.keydown({ key, preventDefault() {} });
     checkSelected(index);
     assert.equal(doc.activeElement, tabList.tabs[index]);
@@ -216,33 +216,70 @@ vm.runInNewContext(`const scrollTo = window.scrollTo; ${fs.readFileSync(path.joi
   console.log('Theme, code copying, drawer focus, showcase tabs, search (escaping, ranking, keyboard), dialog controls and version navigation passed.');
 })().catch(e => { console.error(e); process.exitCode = 1; });
 
-// A slow frame must finish at the same time as a smooth sequence. Reduced
-// motion leaves the static HTML untouched and never schedules a frame.
-function playCicada(reduced, times) {
-  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/cicada.json')));
-  const layers = {
-    '.ascii-adult': { textContent: data.art },
-    '.ascii-shell': { textContent: data.shell },
-    '.ascii-dust': { textContent: '' },
-  };
-  const scene = { classList: new ClassList(), querySelector: selector => layers[selector] };
-  let pending;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/cicada.js'), 'utf8'), {
-    document: { querySelector: () => scene },
-    matchMedia: () => ({ matches: reduced }),
-    performance: { now: () => 0 },
-    requestAnimationFrame: callback => { pending = callback; },
-  });
-  for (const time of times) {
-    const frame = pending;
-    pending = null;
-    frame(time);
-    assert.equal(scene.classList.contains('is-playing'), time < 1800);
+// Exercise the illustrated reel without real timers. A late tick must land on
+// the correct frame, and switching roles or seeking must pause playback.
+function checkReview() {
+  const reel = new Element('figure');
+  const screens = new Element();
+  screens.dataset = {};
+  const roles = [new Element('button'), new Element('button')];
+  const fields = {};
+  for (const name of ['name', 'choice', 'options', 'submit']) {
+    fields['.trail-' + name] = Array.from({ length: 3 }, () => new Element());
   }
-  assert.ok(!pending);
-  assert.equal(layers['.ascii-adult'].textContent, data.art);
-  assert.equal(layers['.ascii-dust'].textContent, '');
+  for (const options of fields['.trail-options']) options.append(new Element(), new Element(), new Element());
+  screens.querySelectorAll = selector => fields[selector];
+  reel.querySelector = selector => selector === '.screens' ? screens : null;
+  reel.querySelectorAll = selector => selector === '.roles button' ? roles : [];
+  const play = new Element('button');
+  const slider = new Element('input');
+  slider.max = '12';
+  slider.style = { setProperty(name, value) { this[name] = value; } };
+  Object.defineProperty(slider, 'valueAsNumber', { get() { return Number(this.value); } });
+  const nodes = { 'review-play': play, 'review-time': slider, 'review-elapsed': new Element(), 'review-chapter': new Element() };
+  let now = 0;
+  let tick;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/review.js'), 'utf8'), {
+    document: { querySelector: selector => selector === '.reel' ? reel : null, getElementById: id => nodes[id] },
+    performance: { now: () => now },
+    setInterval(fn) { tick = fn; return 1; },
+    clearInterval() { tick = null; },
+  });
+  assert.ok(reel.classList.contains('ready'));
+  assert.equal(slider.valueAsNumber, 0);
+  play.listeners.click();
+  now = 1000;
+  tick();
+  assert.equal(screens.dataset.scene, 'type');
+  assert.ok(fields['.trail-name'].every(el => el.textContent === 'Alpi'));
+  now = 6000;
+  tick();
+  assert.equal(screens.dataset.scene, 'select');
+  assert.equal(slider.style['--progress'], '50%');
+  roles[1].listeners.click();
+  assert.equal(tick, null);
+  assert.equal(roles[1].attributes['aria-pressed'], 'true');
+  assert.equal(roles[0].attributes['aria-pressed'], 'false');
+  assert.equal(slider.valueAsNumber, 0);
+  assert.ok(fields['.trail-choice'].every(el => el.textContent === 'Weekend'));
+  play.listeners.click();
+  slider.value = '8';
+  slider.listeners.input();
+  assert.equal(tick, null);
+  assert.equal(screens.dataset.scene, 'hover');
+  play.listeners.click();
+  now = 16000;
+  tick();
+  assert.equal(tick, null);
+  assert.equal(slider.valueAsNumber, 12);
+  assert.equal(nodes['review-elapsed'].textContent, '0:12');
+  assert.ok(fields['.trail-submit'].every(el => el.textContent === '✓ Saved'));
+  play.listeners.click();
+  assert.equal(slider.valueAsNumber, 0);
+  play.listeners.click();
+  assert.equal(tick, null);
+  roles[0].listeners.click();
+  assert.ok(fields['.trail-submit'].every(el => el.textContent === 'Publish trail'));
+  console.log('Review playback, seeking, replay and role changes passed.');
 }
-playCicada(true, []);
-playCicada(false, [0, 1800]);
-playCicada(false, [0, 150, 300, 900, 1100, 1650, 1799, 1800]);
+checkReview();

@@ -10,7 +10,7 @@ Run the documentation app dynamically from `website/`:
 go run . runserver
 ```
 
-On startup, the app applies its recorded SQL migration (`internal/site/migrations/00001_initial.sql`), ingests the working tree (`dev`) plus every pinned release commit from `versions.json` into a local SQLite database (`.cicadel-site.db` by default, or `DATABASE_URL` when set), and serves every HTML page, Markdown export, LLM bundle, search index, and static asset live.
+On startup, the app applies its recorded SQL migrations in `internal/site/migrations/`, ingests the working tree (`dev`) plus every pinned release commit from `versions.json` into a local SQLite database (`.cicadel-site.db` by default, or `DATABASE_URL` when set), and serves every HTML page, Markdown export, LLM bundle, search index, and static asset live.
 
 ## Build and verify
 
@@ -25,7 +25,7 @@ npm run build
 go run . staticsite:check --json
 npm run check
 node --check static/app.js
-node --check static/cicada.js
+node --check static/review.js
 node --check static/theme.js
 node scripts/test-search.cjs
 python3 scripts/test-check-urls.py
@@ -43,17 +43,21 @@ npx wrangler deploy --dry-run
 
 Edit the original Markdown in `docs/` or a module README. Use [Writing the docs](../docs/writing-docs.md) for conventions. Add each guide to `data/navigation.json`. The build rewrites links for the selected version and generates the search index.
 
-The shared shell and overview live in `internal/site/components.templ` (compiled with `cicadel ui generate` into `components_templ.go`) and `static/home.css`. The five homepage showcase snippets live in `data/showcase.json`. All four examples remain readable without JavaScript. Run `python3 scripts/test-examples.py` to compile the snippets and exercise the form. Set `CICADEL_TEST_DATABASE_URL` to also test the migration and River job on a disposable PostgreSQL database.
+The shared shell and overview live in `internal/site/components.templ` (compiled with `cicadel ui generate` into `components_templ.go`) and `static/home.css`. The six homepage showcase snippets live in `data/showcase.json`. All five tabs remain readable without JavaScript. Run `python3 scripts/test-examples.py` to compile the snippets and exercise the form. Set `CICADEL_TEST_DATABASE_URL` to also test the migration, resource configuration and River job on a disposable PostgreSQL database.
+
+The overview for `dev` and releases from 0.2 onward includes workflow recording and static sites. The 0.1 overview links to testing and migrations instead. Keep overview links and descriptions specific to the selected version.
 
 Start each homepage section with its heading. Never add a decorative eyebrow, kicker or other label above a heading. Put supporting copy below the heading. `scripts/check.py` enforces this on every version of the homepage.
 
-Keep the JSON API throughput and p95 latency in `data/benchmarks.json` in sync with the offset pagination runs in the [benchmark guide](../docs/benchmarks.md). The overview calculates throughput ratios relative to vanilla Django.
+Keep `data/benchmarks.json` in sync with the offset pagination runs in the [benchmark guide](../docs/benchmarks.md). The overview compares peak throughput against vanilla Django. The benchmark guide covers latency, cursor pagination and code generation. The site checks the underlying data against each version’s guide. Check the authored line counts, template counts and security and quality checks against the [codegen suite](../benchmarks/codegen/README.md).
 
-The shared colors, sticky header, navigation and article layout live in `static/style.css`. Keep both palettes in `static/syntax.css` readable on their matching code surfaces. Geist and Geist Mono are self-hosted under `static/fonts/` with their SIL OFL license. The theme follows the system preference until the reader chooses one.
+The shared colors, sticky header, navigation and article layout live in `static/style.css`. Keep both palettes in `static/syntax.css` readable on their matching code surfaces. Geist and Geist Mono are self-hosted under `static/fonts/` with their SIL OFL license. Pages default to the calm light theme until the reader switches to dark mode.
 
 The overview uses a navigation drawer at every width. Guides keep their navigation visible on wide screens. Use Command/Ctrl K or `/` for search, arrow keys for results and Escape to dismiss. The showcase tabs also support Home and End.
 
-The mark comes from `design/`. Regenerate the ASCII layers in `data/cicada.json` with `python3 scripts/cicada-ascii.py` and Pillow. The adult silhouette is present in the HTML. `static/cicada.js` plays the shell animation once unless the reader prefers reduced motion.
+Keep the paths and colors in `logoMark()` and `static/favicon.svg` identical. The overview hero pairs calm typography with a static architectural specimen illustrating structure, scale, and evidence using version-accurate details.
+
+The Trailhead example uses the local `static/alpine.svg` illustration. On versions with workflow recording, `static/review.js` adds role selection, playback and seeking to the illustrated review. Without JavaScript the devices show a still frame.
 
 ## Documentation exports
 

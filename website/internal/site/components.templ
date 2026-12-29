@@ -10,7 +10,7 @@ templ shellPage(p ShellProps, body ui.Content) {
 			<meta name="viewport" content="width=device-width,initial-scale=1"/>
 			<title>{ p.pageTitle() }</title>
 			<meta name="description" content={ p.metaDescription() }/>
-			<meta name="theme-color" content="#0A0E0E"/>
+			<meta name="theme-color" content="#fafaf8"/>
 			<link rel="canonical" href={ p.CanonicalURL }/>
 			<link rel="icon" href="/favicon.svg"/>
 			<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin/>
@@ -26,8 +26,8 @@ templ shellPage(p ShellProps, body ui.Content) {
 			}
 			@ui.Script(ui.ScriptProps{Src: "/theme.js"})
 			@ui.Script(ui.ScriptProps{Src: "/app.js", Defer: true})
-			if p.IsOverview {
-				@ui.Script(ui.ScriptProps{Src: "/cicada.js", Defer: true})
+			if p.IsOverview && hasWorkflowVideo(p.Version) {
+				@ui.Script(ui.ScriptProps{Src: "/review.js", Defer: true})
 			}
 		</head>
 		<body class={ p.BodyClass }>
@@ -53,15 +53,20 @@ templ shellPage(p ShellProps, body ui.Content) {
 					</div>
 					<div class="topbar-end">
 						<nav class="top-nav" aria-label="Main navigation">
-							<a href={ "/en/" + p.Version + "/intro/tutorial/" }>Learn</a>
+							if p.IsOverview {
+								<a href="#architecture">Features</a>
+								<a href="#benchmarks">Benchmarks</a>
+							} else {
+								<a href={ "/en/" + p.Version + "/intro/tutorial/" }>Learn</a>
+							}
 							<a href={ "/en/" + p.Version + "/#documentation" }>Docs</a>
 							<a href={ "/en/" + p.Version + "/ref/api/" }>API</a>
 							<a href={ "/en/" + p.Version + "/releases/releases/" }>Releases</a>
 						</nav>
-						<button class="search-trigger" id="search-open" type="button" aria-label="Search documentation">
+						<button class="search-trigger" id="search-open" type="button" aria-label="Search docs… ⌘K" aria-keyshortcuts="Meta+K Control+K /">
 							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
 							<span class="search-label">Search docs…</span>
-							<kbd>⌘K</kbd>
+							<kbd aria-hidden="true">⌘K</kbd>
 						</button>
 						<a class="icon-button" href="https://github.com/cicadalabsmv/cicadel" aria-label="Source on GitHub">
 							<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"></path></svg>
@@ -148,185 +153,404 @@ templ shellPage(p ShellProps, body ui.Content) {
 	</html>
 }
 
+templ logoMark() {
+	<svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+		<path fill="#059669" d="M27.5 4H7.5A3.5 3.5 0 0 0 4 7.5v17A3.5 3.5 0 0 0 7.5 28h20v-3.5H8.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1h19Z"></path>
+		<path fill="#10b981" d="M21.5 10.5h-8A2.5 2.5 0 0 0 11 13v6a2.5 2.5 0 0 0 2.5 2.5h8v-3H14.8a.8.8 0 0 1-.8-.8v-3.4a.8.8 0 0 1 .8-.8h6.7Z"></path>
+		<path fill="#059669" d="M24.5 14h2a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"></path>
+	</svg>
+}
+
 templ homeBody(p HomeProps) {
 	<div class="home">
 		<section class="hero" aria-labelledby="headline">
-			<div class="hero-copy">
-				<h1 id="headline">Django’s batteries.<br/><span>Go’s economics.</span></h1>
-				<p class="lede">More than a Django port—Cicadel brings <a href="#architecture">full-stack batteries</a> to typed Go in a single fast binary with a fraction of the hosting footprint. Ship with recorded SQL migrations, auth by default, zero-broker PostgreSQL River queues, and a workflow engine that turns browser E2E tests into chaptered review and launch videos across desktop and mobile. Handles <a href="#benchmarks">6–8× the throughput</a> of vanilla Django.</p>
-				<div class="actions">
-					<a class="button button-primary" href={ "/en/" + p.Version + "/intro/tutorial/" }>Start building <span aria-hidden="true">→</span></a>
-					<a class="button button-ghost" href="#workflow-review">See video-first review</a>
+			<div class="hero-inner">
+				<div class="hero-copy">
+					<h1 id="headline">Build full-stack web apps in Go.</h1>
+					if p.HasWorkflowVideo {
+						<p class="lede">Models, SQL migrations, auth, typed templates, PostgreSQL queues, and proof-driven browser video reviews—in one compiled binary.</p>
+					} else {
+						<p class="lede">Models, SQL migrations, auth, typed templates, and PostgreSQL queues—in one compiled binary.</p>
+					}
+					<div class="actions">
+						<a class="button button-primary" href={ "/en/" + p.Version + "/intro/tutorial/" }>Start building <span aria-hidden="true">→</span></a>
+						if p.HasWorkflowVideo {
+							<a class="button button-ghost" href="#workflow-review">See proof-driven review</a>
+						} else {
+							<a class="button button-ghost" href="#quickstart">Explore the code</a>
+						}
+					</div>
+					@command("go tool cicadel startproject myapp example.com/myapp", "Copy project command")
 				</div>
-			</div>
-			<figure class="ascii-scene" aria-hidden="true">
-				<svg viewBox="0 0 500 420" fill="none" stroke="currentColor" stroke-width="1">
-					<circle cx="250" cy="210" r="184" stroke-dasharray="2 6"></circle>
-					<path d="M250 0v420M0 210h500M42 48l416 324M42 372 458 48" stroke-dasharray="4 7"></path>
-					<g id="veins">
-						<path d="M248 118Q62 140 12 318Q93 343 224 203M12 318l97-76 56-15 83-109M109 242l-43-23m99 8-17-78m-3 105-36-12-3-63"></path>
-						<path d="M48 101h16m-8-8v16M115 360h12m-6-6v12M10 210h12m-6-6v12"></path>
-					</g>
-					<use href="#veins" transform="translate(500 0) scale(-1 1)"></use>
-				</svg>
-				<div class="glyphs" style={ ui.Style(ui.Prop("--cols", ui.Number(p.CicadaCols))) }>
-					<pre class="ascii-adult">{ p.CicadaArt }</pre>
-					<pre class="ascii-shell">{ p.CicadaShell }</pre>
-					<pre class="ascii-dust"></pre>
-				</div>
-			</figure>
-		</section>
-		<section class="band" id="workflow-review" aria-labelledby="review-title">
-			<div class="section-head">
-				<h2 id="review-title">Review agent work by watching, not clicking</h2>
-				<a class="section-link" href={ p.WorkflowsURL }>Workflows &amp; browser E2E <span aria-hidden="true">→</span></a>
-			</div>
-			<p class="review-lede">Instead of booting the server and clicking through every role and viewport on the first five agent iterations, declare workflow specs beside your routes and let Cicadel’s pure-Go browser E2E engine record per-role chaptered review videos across desktop and mobile. Watch the reel, ask for tweaks, and once approved, render branded launch videos from the exact same tests.</p>
-			<div class="review-steps">
-				<div class="review-step">
-					<h3><span class="step-num" aria-hidden="true">01</span>Enforce per-role specs</h3>
-					<p>Attach <code>{ "// cicadel:workflow" }</code> stories and deny boundaries directly to routes and <code>views.Resource</code> handlers. <code>cicadel workflows check --strict</code> verifies RBAC parity, generates <code>{ "agentdocs/workflows/{role}.md" }</code> catalogs, and ensures every workflow has a linked browser E2E test.</p>
-				</div>
-				<div class="review-step">
-					<h3><span class="step-num" aria-hidden="true">02</span>Watch chaptered review reels</h3>
-					<p>The pure-Go Chromium CDP engine records isolated per-role sessions across desktop (<code>macos</code>) and mobile (<code>iphone</code>, <code>pixel</code>) viewports—with smooth cursor choreography, click ripples, progressive typing, native <code>&lt;select&gt;</code> rendering, and automatic runtime health &amp; CSRF checks.</p>
-				</div>
-				<div class="review-step">
-					<h3><span class="step-num" aria-hidden="true">03</span>Export branded launch videos</h3>
-					<p>Review agent output at high speed, iterate rapidly, and run the exact same E2E suite in showcase mode with custom themes, device frames (<code>macos</code>, <code>minimal</code>, <code>iphone</code>, <code>pixel</code>), brand headers, and fonts—proving responsive design while doubling as marketing material.</p>
-				</div>
-			</div>
-			<div class="review-cli" aria-label="Workflow review and showcase video CLI commands">
-				<div class="review-cli-head">
-					<span>Terminal — workflow review &amp; showcase export</span>
-					<a href={ p.WorkflowsURL }>Read the full CLI reference <span aria-hidden="true">→</span></a>
-				</div>
-				<pre><code>{ reviewCLICommands() }</code></pre>
+				@heroSpecimen(p)
 			</div>
 		</section>
-		<section class="band" id="quickstart" aria-labelledby="notes-title">
-			<div class="section-head">
-				<h2 id="notes-title">How a Cicadel app works</h2>
-				<a class="section-link" href={ "/en/" + p.Version + "/intro/tutorial/" }>Read the tutorial <span aria-hidden="true">→</span></a>
+		if p.HasWorkflowVideo {
+			@workflowReview(p.Version)
+		}
+		@architecture(p)
+		@quickstart(p)
+		@benchmarks(p)
+		@documentation(p)
+	</div>
+}
+
+templ heroSpecimen(p HomeProps) {
+	<figure class="specimen" aria-label="Cicadel architectural overview: structure, scale, and evidence">
+		<div class="specimen-row">
+			<div class="specimen-meta">
+				<span class="specimen-index">01</span>
+				<div>
+					<strong class="specimen-label">Structure</strong>
+					<span class="specimen-note">One model drives schema, routes, UI &amp; jobs</span>
+				</div>
 			</div>
-			<div class="showcase">
-				<div class="steps" role="tablist" aria-label="Cicadel application layers">
-					for _, step := range p.ShowcaseSteps {
-						<button type="button" id={ "tab-" + step.ID } role="tab" aria-controls={ "step-" + step.ID } aria-selected={ boolString(step.Selected) } tabindex={ step.TabIndex }><span aria-hidden="true">{ step.Number }</span>{ step.Name }</button>
+			<svg class="specimen-graphic" viewBox="0 0 320 62" aria-hidden="true">
+				<rect class="g-box-accent" x="4" y="17" width="84" height="28" rx="6"></rect>
+				<text class="g-mono-accent" x="46" y="34.5" text-anchor="middle">models.go</text>
+				<path class="g-line" d="M88 31h26M114 14v34M114 14h24M114 48h24"></path>
+				<rect class="g-box" x="138" y="4" width="82" height="20" rx="5"></rect>
+				<text class="g-mono" x="179" y="17.5" text-anchor="middle">migrations</text>
+				<rect class="g-box" x="228" y="4" width="88" height="20" rx="5"></rect>
+				<text class="g-mono" x="272" y="17.5" text-anchor="middle">views &amp; auth</text>
+				<rect class="g-box" x="138" y="38" width="82" height="20" rx="5"></rect>
+				<text class="g-mono" x="179" y="51.5" text-anchor="middle">typed UI</text>
+				<rect class="g-box" x="228" y="38" width="88" height="20" rx="5"></rect>
+				<text class="g-mono" x="272" y="51.5" text-anchor="middle">pg queues</text>
+				<path class="g-line-soft" d="M220 14h8M220 48h8"></path>
+			</svg>
+		</div>
+		<div class="specimen-row">
+			<div class="specimen-meta">
+				<span class="specimen-index">02</span>
+				<div>
+					<strong class="specimen-label">Scale</strong>
+					<span class="specimen-note">Single compiled binary · up to 8.0× baseline</span>
+				</div>
+			</div>
+			<svg class="specimen-graphic" viewBox="0 0 320 50" aria-hidden="true">
+				<path class="g-rule" d="M84 4v42M162 4v42M240 4v42M316 4v42"></path>
+				<text class="g-mono-muted" x="4" y="16">Cicadel</text>
+				<rect class="g-track" x="84" y="7" width="232" height="10" rx="3"></rect>
+				<rect class="g-bar-primary" x="84" y="7" width="232" height="10" rx="3"></rect>
+				<text class="g-mono-muted" x="4" y="32">Defaults</text>
+				<rect class="g-track" x="84" y="23" width="232" height="8" rx="3"></rect>
+				<rect class="g-bar-secondary" x="84" y="23" width="177" height="8" rx="3"></rect>
+				<text class="g-mono-muted" x="4" y="46">Django</text>
+				<rect class="g-track" x="84" y="38" width="232" height="6" rx="2.5"></rect>
+				<rect class="g-bar-muted" x="84" y="38" width="29" height="6" rx="2.5"></rect>
+			</svg>
+		</div>
+		<div class="specimen-row">
+			<div class="specimen-meta">
+				<span class="specimen-index">03</span>
+				<div>
+					<strong class="specimen-label">Evidence</strong>
+					if p.HasWorkflowVideo {
+						<span class="specimen-note">Verified checks &amp; multi-viewport browser proof</span>
+					} else {
+						<span class="specimen-note">Verified migrations, UI checks &amp; isolated tests</span>
 					}
 				</div>
-				for _, step := range p.ShowcaseSteps {
-					<div class="step" id={ "step-" + step.ID } role="tabpanel" aria-labelledby={ "tab-" + step.ID } tabindex="0">
-						<div class="source">@trustedHTML(step.CodeHTML)</div>
-						if step.ID == "structure" {
-							@trustedHTML(p.MigrationBlock)
-							<div class="caption">
-								<p>Models, views, and SQL migrations live together in one reusable app. Schema changes are tracked as reviewable SQL files and run across both PostgreSQL and pure-Go SQLite.</p>
-								<a href={ "/en/" + p.Version + "/topics/migrations/" }>Recorded migrations <span aria-hidden="true">→</span></a>
-							</div>
-						} else {
-							<div class="output">
-								if step.ID == "jobs" {
-									<h3>Atomic writes and zero-broker queues</h3>
-									<p>Your database write and job insert commit in the same PostgreSQL transaction, so a rolled-back write never leaves an orphaned job behind.</p>
-									<p>Register a River worker on <code>App.Jobs</code> to process queued work in-process right after commit—no Redis, RabbitMQ, or Celery broker required.</p>
-									<a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Configure River workers <span aria-hidden="true">→</span></a>
-								} else if step.ID == "ui" {
-									<h3>Component-based UI in Go</h3>
-									<p>Build compile-checked <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>pkg/ui/kit</code>, then update parts of the page with <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>.</p>
-									<p>Stream live updates over Server-Sent Events with <code>response.SSE</code>, or opt into React islands with <code>"use client"</code> when you need client-side state.</p>
-									<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>Build a component <span aria-hidden="true">→</span></a>
-								} else {
-									<h3>Real stack tests &amp; browser E2E</h3>
-									<p><code>apptest</code> starts your real router, middleware, migrations, and session auth on isolated SQLite files by default—and runs the exact same suite against PostgreSQL when <code>CICADEL_TEST_DATABASE_URL</code> is set.</p>
-									<p>Link <code>{ "// cicadel:e2e" }</code> browser tests to exercise every role in headless Chrome and record chaptered review reels automatically.</p>
-									<a href={ "/en/" + p.Version + "/topics/testing/" }>Write app tests <span aria-hidden="true">→</span></a>
-								}
-							</div>
-						}
+			</div>
+			if p.HasWorkflowVideo {
+				<svg class="specimen-graphic" viewBox="0 0 320 56" aria-hidden="true">
+					<rect class="g-box" x="4" y="6" width="106" height="44" rx="6"></rect>
+					<path class="g-line-soft" d="M4 16h106"></path>
+					<circle class="g-dot" cx="13" cy="11" r="1.8"></circle>
+					<circle class="g-dot" cx="20" cy="11" r="1.8"></circle>
+					<rect class="g-bar-soft" x="13" y="23" width="38" height="19" rx="3"></rect>
+					<path class="g-line-soft" d="M59 26h40M59 33h28"></path>
+					<rect class="g-bar-primary" x="59" y="38" width="26" height="5" rx="2"></rect>
+					<rect class="g-box" x="120" y="10" width="29" height="40" rx="5.5"></rect>
+					<rect class="g-bar-soft" x="125.5" y="18" width="18" height="12" rx="2"></rect>
+					<rect class="g-bar-primary" x="125.5" y="35" width="18" height="4" rx="1.5"></rect>
+					<rect class="g-box" x="157" y="12" width="27" height="38" rx="4.5"></rect>
+					<rect class="g-bar-soft" x="162" y="20" width="17" height="11" rx="2"></rect>
+					<rect class="g-bar-primary" x="162" y="36" width="17" height="4" rx="1.5"></rect>
+					<path class="g-line-accent" d="M200 22l3.5 3.5 7-7"></path>
+					<text class="g-mono" x="217" y="25">desktop · iOS</text>
+					<path class="g-line-accent" d="M200 38l3.5 3.5 7-7"></path>
+					<text class="g-mono" x="217" y="41">android · roles</text>
+				</svg>
+			} else {
+				<svg class="specimen-graphic" viewBox="0 0 320 52" aria-hidden="true">
+					<rect class="g-box" x="4" y="10" width="92" height="32" rx="6"></rect>
+					<path class="g-line-accent" d="M16 26l3.5 3.5 6.5-7"></path>
+					<text class="g-mono" x="32" y="29.5">ui check</text>
+					<rect class="g-box" x="104" y="10" width="112" height="32" rx="6"></rect>
+					<path class="g-line-accent" d="M116 26l3.5 3.5 6.5-7"></path>
+					<text class="g-mono" x="132" y="29.5">migrations</text>
+					<rect class="g-box" x="224" y="10" width="92" height="32" rx="6"></rect>
+					<path class="g-line-accent" d="M236 26l3.5 3.5 6.5-7"></path>
+					<text class="g-mono" x="252" y="29.5">go test</text>
+				</svg>
+			}
+		</div>
+	</figure>
+}
+
+templ command(text string, label string) {
+	<div class="command codeblock">
+		<pre><code>{ text }</code></pre>
+		<button type="button" class="copy-code" aria-label={ label }>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>
+			<span>Copy</span>
+		</button>
+	</div>
+}
+
+templ windowBar() {
+	<div class="window-bar">
+		<i></i><i></i><i></i>
+		<svg viewBox="0 0 40 16"><path d="m8 3-5 5 5 5m18-10 5 5-5 5"></path></svg>
+		<span>
+			<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="2"></rect><path d="M5 7V5a3 3 0 0 1 6 0v2"></path></svg>
+			trailhead.local
+		</span>
+		<svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"></path></svg>
+	</div>
+}
+
+templ phoneBar() {
+	<div class="phone-bar">
+		9:41<i></i>
+		<svg viewBox="0 0 30 10" fill="currentColor">
+			<path d="M1 8V6h2v2zm3 0V4h2v4zm3 0V2h2v6zm3 0V0h2v8Z"></path>
+			<rect x="16" y="1" width="13" height="7" rx="2" fill="none" stroke="currentColor"></rect>
+			<rect x="17.5" y="2.5" width="9" height="4" rx="1"></rect>
+		</svg>
+	</div>
+}
+
+templ trailBrand() {
+	<div class="trail-brand">
+		<svg viewBox="0 0 32 24"><path fill="currentColor" d="M0 22 12 2l5 8-3 5-2-4-6 11Zm10 0L22 2l10 20h-6l-4-10-6 10Z"></path></svg>
+		Trailhead
+	</div>
+}
+
+templ workflowReview(version string) {
+	<section class="band" id="workflow-review" aria-labelledby="review-title">
+		<div class="review-head">
+			<h2 id="review-title">Proof-Driven Development</h2>
+			<ol class="progression" aria-label="Development progression">
+				<li>Error-driven</li>
+				<li class="progression-sep" aria-hidden="true">→</li>
+				<li>Test-driven</li>
+				<li class="progression-sep" aria-hidden="true">→</li>
+				<li class="is-current">Proof-driven</li>
+			</ol>
+			<p class="review-intro">Your tests passed. Did the app do what you meant? Watch a chaptered recording on macOS, iPhone and Google Pixel, then switch roles to see the other side.</p>
+		</div>
+		@reviewPreview()
+		<ol class="review-steps">
+			<li>
+				<span class="step-num">01</span>
+				<strong>Write the flow once</strong>
+				<p>Run real browser tests per role with semantic locators and automatic health checks.</p>
+			</li>
+			<li>
+				<span class="step-num">02</span>
+				<strong>Capture every viewport</strong>
+				<p>Cicadel records each role across desktop and mobile in a single pass.</p>
+			</li>
+			<li>
+				<span class="step-num">03</span>
+				<strong>Review or share as proof</strong>
+				<p>Inspect chaptered clips in review, or turn the same test into a framed branded demo.</p>
+			</li>
+		</ol>
+		<div class="review-notes">
+			@command("cicadel e2e record --viewport iphone,pixel,desktop --profile showcase --frame", "Copy showcase recording command")
+			<a class="section-link" href={ "/en/" + version + "/topics/workflows-and-e2e/" }>Set up video reviews <span aria-hidden="true">→</span></a>
+		</div>
+	</section>
+}
+
+templ reviewPreview() {
+	<figure class="reel" aria-label="Interactive example of a chaptered Trailhead review">
+		<figcaption class="reel-header">
+			<div>Trailhead <span>/</span> <b id="review-chapter">Publish a trail</b></div>
+			<div class="roles" role="group" aria-label="Preview a role">
+				<button type="button" aria-pressed="true">Editor</button>
+				<button type="button" aria-pressed="false">Hiker</button>
+			</div>
+		</figcaption>
+		<div class="screens" role="img" aria-label="An editor publishes Alpine Loop in a macOS browser, on an iPhone and on a Google Pixel.">
+			<div class="devices" aria-hidden="true">
+				<div class="browser">
+					@windowBar()
+					@trailForm()
+					<svg class="pointer" viewBox="0 0 24 24"><path d="M3 2l18 11-8 1.5L9 22Z" stroke="#08140f" stroke-width="1.5" stroke-linejoin="round" fill="white"></path></svg>
+				</div>
+				for _, model := range []string{"iphone", "pixel"} {
+					<div class={ "phone " + model }>
+						@phoneBar()
+						@trailForm()
 					</div>
 				}
 			</div>
-		</section>
-		<section class="band" id="architecture" aria-labelledby="stack-title">
-			<h2 id="stack-title">Built into Cicadel</h2>
-			<div class="features">
-				<article>
-					<h3><a href={ "/en/" + p.Version + "/topics/migrations/" }>Django structure, Go hosting economics <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Organize features into reusable apps with typed Go models, GORM at runtime, and reviewable SQL migrations via <code>contrib/migrations</code>. Everything compiles into a single fast binary with a fraction of Python’s memory and server footprint.</p>
-				</article>
-				<article>
-					<h3><a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Zero-broker PostgreSQL River queues <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Built-in River queues store background jobs in PostgreSQL alongside your tables so writes and enqueues commit atomically. Workers run in the same binary with zero Redis or Celery infrastructure to deploy or pay for.</p>
-				</article>
-				<article>
-					<h3><a href={ "/en/" + p.Version + "/topics/component-ui/" }>Typed reactive UI &amp; static export <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Compose compile-checked <code>.templ</code> or server TSX components with Tailwind v4, <code>pkg/ui/kit</code>, and <a href={ "/en/" + p.Version + "/howto/design/" }>built-in UI design guidelines</a>. Add <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>, SSE, or React islands—or freeze routes into static sites with <code>contrib/staticsite</code>.</p>
-				</article>
-				<article>
-					<h3><a href={ "/en/" + p.Version + "/ref/api/" }>Secure defaults, admin &amp; agentic E2E <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Routes fail closed behind <a href={ "/en/" + p.Version + "/topics/authentication/" }><code>LoginRequiredMiddleware</code></a> with explicit <code>urls.LoginNotRequired</code> opt-outs, Argon2id passwords, OIDC, CSRF checks, built-in admin, typed JSON APIs, <a href={ "/en/" + p.Version + "/topics/testing/" }><code>apptest</code></a>, and pure-Go <a href={ p.WorkflowsURL }>workflow E2E video reels</a>.</p>
-				</article>
+		</div>
+		<div class="timeline">
+			<button type="button" aria-label="Play example review" id="review-play">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M6 3v18l15-9Z"></path><path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5Z"></path></svg>
+			</button>
+			<div class="scrubber">
+				<input type="range" min="0" max="12" step="0.1" value="0" id="review-time" aria-label="Seek in example review"/>
 			</div>
-			<p class="scope-note">PostgreSQL and pure-Go SQLite share the same portable application APIs and migration workflow. Transactional River queues and full-text <code>pgsearch</code> require PostgreSQL.</p>
-		</section>
-		<section class="band performance" id="benchmarks" aria-labelledby="bench-title">
-			<div class="section-head">
-				<h2 id="bench-title">Cicadel vs. vanilla Django</h2>
-				<a class="section-link" href={ "/en/" + p.Version + "/howto/benchmarks/#speed-benchmark" }>Full methodology <span aria-hidden="true">→</span></a>
+			<span class="clock"><span id="review-elapsed">0:00</span> / 0:12</span>
+		</div>
+	</figure>
+}
+
+templ trailForm() {
+	<div class="trail-form">
+		@trailBrand()
+		<div class="trail-fields">
+			<div class="trail-photo"></div>
+			<div class="trail-details">
+				<span class="trail-name">Alpine Loop</span>
+				<span class="trail-choice">Moderate</span>
+				<span class="trail-options"><span>Easy</span><b>Moderate</b><span>Hard</span></span>
+				<b class="trail-submit">Publish trail</b>
 			</div>
-			<p class="bench-summary">Higher throughput on a single vCPU translates directly into smaller servers and lower hosting bills. These numbers measure peak 10-second JSON API throughput on 1 vCPU with PostgreSQL 18.4 and offset pagination, with zero errors across more than 5.14 million requests.</p>
-			<table aria-label="Requests per second and p95 latency in milliseconds">
-				<thead>
-					<tr>
-						<th scope="col">Framework</th>
-						<th scope="col">Req/s</th>
-						<th scope="col">p95 (ms)</th>
-					</tr>
-				</thead>
-				<tbody>
-					for _, row := range p.Benchmarks {
-						<tr class={ rowHighlightClass(row.Highlighted) }>
-							<th scope="row">{ row.Name } <span>{ row.Config }</span></th>
-							<td class="metric-rps">
-								<div class="rps-cell">
-									if row.Highlighted {
-										<strong class="rps-mult">{ row.Multiplier }×<span class="sr-only"> Django’s throughput, </span></strong>
-									} else {
-										<span class="rps-base">1.0×<span class="sr-only"> baseline, </span></span>
-									}
-									<span class="bar-track" aria-hidden="true"><span class="bar" style={ ui.Style(ui.Prop("--size", ui.Number(row.Size))) }></span></span>
-									<span class="rps-val">{ row.RPSLabel }</span>
-								</div>
-							</td>
-							<td class="metric-p95">{ row.P95Label }</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-		</section>
-		<section class="band" id="documentation" aria-labelledby="docs-title">
-			<h2 id="docs-title">Documentation</h2>
-			<div class="paths">
-				<a href={ "/en/" + p.Version + "/intro/tutorial/" }>
-					<strong class="path-title"><span>Build your first app</span><span class="path-arrow" aria-hidden="true">→</span></strong>
-					<span class="path-desc">Scaffold a project, run a migration, and serve a route.</span>
-				</a>
-				<a href={ p.WorkflowsURL }>
-					<strong class="path-title"><span>Workflows &amp; video E2E</span><span class="path-arrow" aria-hidden="true">→</span></strong>
-					<span class="path-desc">Enforce per-role specs, record desktop &amp; mobile review reels, and export showcase videos.</span>
-				</a>
-				<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>
-					<strong class="path-title"><span>Build typed components</span><span class="path-arrow" aria-hidden="true">→</span></strong>
-					<span class="path-desc">Create <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>ui/kit</code>.</span>
-				</a>
-				<a href={ "/en/" + p.Version + "/ref/api/" }>
-					<strong class="path-title"><span>Browse the API reference</span><span class="path-arrow" aria-hidden="true">→</span></strong>
-					<span class="path-desc">Look up core packages, CLI commands, and runtime contracts.</span>
-				</a>
-			</div>
-		</section>
+		</div>
 	</div>
+}
+
+templ architecture(p HomeProps) {
+	<section class="band" id="architecture" aria-labelledby="stack-title">
+		<div class="section-head">
+			<h2 id="stack-title">Why Cicadel?</h2>
+			<a class="section-link" href="#quickstart">See the code <span aria-hidden="true">↓</span></a>
+		</div>
+		<div class="features">
+			<article>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5Zm-9 9 9 4.5 9-4.5M3 16.5 12 21l9-4.5"></path></svg>
+				<h3><a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Everything built in</a></h3>
+				<p>Routing, models, SQL migrations, auth and typed templates work together. Background jobs run on PostgreSQL, so you can skip Redis.</p>
+			</article>
+			<article>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.8 3 8.2 7 9.5 4-1.3 7-4.7 7-9.5V6Zm-3 9 2 2 4-4"></path></svg>
+				<h3><a href={ "/en/" + p.Version + "/topics/authentication/" }>Safe by default</a></h3>
+				<p>New routes require login. Templates escape user input, and access rules keep each person’s data in the right hands.</p>
+			</article>
+			<article>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 14v4M12 9v9M18 5v13"></path></svg>
+				<h3><a href="#benchmarks">One fast Go binary</a></h3>
+				<p>Run on a small server. In our benchmark, Cicadel handled over six times Django’s traffic with default settings on one CPU core.</p>
+			</article>
+			<article>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4ZM8 10l2.5 2L8 14m4.5 0H16"></path></svg>
+				<h3><a href={ "/en/" + p.Version + "/intro/ai/" }>Built for humans &amp; agents</a></h3>
+				if p.HasWorkflowVideo {
+					<p>Turn models into editable Go code. Verify changes in one command and review each flow on video across desktop and mobile.</p>
+				} else {
+					<p>Turn models into editable Go code. Check migrations, UI and tests in one command, with clear guidance on what to fix.</p>
+				}
+			</article>
+		</div>
+	</section>
+}
+
+templ quickstart(p HomeProps) {
+	<section class="band" id="quickstart" aria-labelledby="notes-title">
+		<div class="section-head">
+			<h2 id="notes-title">Inside a Cicadel app</h2>
+			<a class="section-link" href={ "/en/" + p.Version + "/intro/tutorial/" }>Follow the tutorial <span aria-hidden="true">→</span></a>
+		</div>
+		<p class="section-intro">Follow a task from its database table to its first passing test.</p>
+		<div class="showcase">
+			<div class="steps" role="tablist" aria-label="Cicadel application layers">
+				for _, step := range p.ShowcaseSteps {
+					<button type="button" id={ "tab-" + step.ID } role="tab" aria-controls={ "step-" + step.ID } aria-selected={ boolString(step.Selected) } tabindex={ step.TabIndex }>{ step.Name }</button>
+				}
+			</div>
+			for _, step := range p.ShowcaseSteps {
+				<div class="step" id={ "step-" + step.ID } role="tabpanel" aria-labelledby={ "tab-" + step.ID } tabindex="0">
+					@trustedHTML(step.CodeHTML)
+					if step.ID == "structure" {
+						@trustedHTML(p.MigrationBlock)
+					}
+					<div class="caption">
+						switch step.ID {
+							case "structure":
+								<p>Define a task in Go and create its table with a reversible SQL migration.</p>
+								<a href={ "/en/" + p.Version + "/topics/migrations/" }>Migrations →</a>
+							case "resource":
+								<p>Decide who can edit a task and prevent one person’s changes from overwriting another’s.</p>
+								<a href={ "/en/" + p.Version + "/howto/codegen-cookbook/" }>CRUD resources →</a>
+							case "jobs":
+								<p>If the task rolls back, its notification rolls back too.</p>
+								<a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>River jobs →</a>
+							case "ui":
+								<p>Refresh the task status with htmx while keeping the rest of the page in place.</p>
+								<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>Components →</a>
+							case "testing":
+								<p>Test a rejected request and a valid form submission on a fresh SQLite database.</p>
+								<a href={ "/en/" + p.Version + "/topics/testing/" }>Testing →</a>
+						}
+					</div>
+				</div>
+			}
+		</div>
+	</section>
+}
+
+templ benchmarks(p HomeProps) {
+	<section class="band performance" id="benchmarks" aria-labelledby="bench-title">
+		<div>
+			<h2 id="bench-title">Cicadel vs. Django</h2>
+			<p>Cicadel borrows Django’s structure and model-driven flow—with <code>models.go</code> driving migrations, views and tests—then goes further with typed UI components, built-in background jobs and agent-first tooling.</p>
+			<p>Peak requests per second for the same JSON API on one CPU core with PostgreSQL.</p>
+			<div class="methodology">
+				<a href={ "/en/" + p.Version + "/howto/benchmarks/#speed-benchmark" }>Benchmark method →</a>
+				<a href={ "/en/" + p.Version + "/howto/benchmarks/#boilerplate-reduction-benchmark" }>Code generation results →</a>
+			</div>
+		</div>
+		<ul class="chart" aria-label="Throughput relative to Django">
+			for _, row := range p.Benchmarks {
+				<li class={ rowHighlightClass(row.Highlighted) }>
+					<span class="framework">{ row.Name }
+						if row.Highlighted {
+							<span>{ row.Config }</span>
+						}
+					</span>
+					<strong>{ row.Multiplier }×</strong>
+					<span class="rps-val">{ row.RPSLabel } req/s</span>
+					<span class="bar-track" aria-hidden="true"><span class="bar" style={ ui.Style(ui.Prop("--size", ui.Number(row.Size))) }></span></span>
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ documentation(p HomeProps) {
+	<section class="band" id="documentation" aria-labelledby="docs-title">
+		<h2 id="docs-title">Documentation</h2>
+		<nav class="paths" aria-label="Featured guides">
+			<a href={ "/en/" + p.Version + "/intro/tutorial/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"></path></svg>Tutorial</a>
+			if p.HasWorkflowVideo {
+				<a href={ "/en/" + p.Version + "/topics/workflows-and-e2e/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM10 8l6 4-6 4Z"></path></svg>Workflows &amp; video E2E</a>
+			} else {
+				<a href={ "/en/" + p.Version + "/topics/testing/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15h10"></path></svg>Testing</a>
+			}
+			<a href={ "/en/" + p.Version + "/howto/codegen-cookbook/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"></path></svg>Codegen &amp; CLI</a>
+			<a href={ "/en/" + p.Version + "/topics/model-forms/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3ZM3 9h18M8 9v11"></path></svg>Views &amp; forms</a>
+			<a href={ "/en/" + p.Version + "/howto/component-authoring/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z"></path></svg>UI components</a>
+			if p.HasWorkflowVideo {
+				<a href={ "/en/" + p.Version + "/howto/static-sites/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3q-8 9 0 18 8-9 0-18Z"></path></svg>Static sites</a>
+			} else {
+				<a href={ "/en/" + p.Version + "/topics/migrations/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4m5 14H4l4 4"></path></svg>Migrations</a>
+			}
+			<a href={ "/en/" + p.Version + "/howto/security-headers/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5"></path></svg>Security</a>
+			<a href={ "/en/" + p.Version + "/ref/api/" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H7q-2 0-2 2v5l-2 2 2 2v5q0 2 2 2h2M15 3h2q2 0 2 2v5l2 2-2 2v5q0 2-2 2h-2"></path></svg>API reference</a>
+		</nav>
+		if p.HasWorkflowVideo {
+			<p class="site-proof">We build these docs locally with SQLite. Cicadel’s <a href={ "/en/" + p.Version + "/howto/static-sites/" }>static site generator</a> turns them into pages that need no database in production.</p>
+		}
+	</section>
 }
 
 templ sectionBody(p SectionProps) {

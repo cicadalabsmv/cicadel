@@ -28,7 +28,7 @@ for file in (PUBLIC / 'en').rglob('llms-manifest.json'):
     prefix = '/' + str(file.parent.relative_to(PUBLIC)) + '/'
     paths.extend(prefix + name for name in ('llms.txt', 'llms-full.txt', 'llms-manifest.json'))
 paths += [urlsplit(entry['url']).path for entry in manifest]
-paths += ['/style.css', '/home.css', '/syntax.css', '/cicada.js', '/theme.js', '/app.js', '/index.json', '/en/dev/intro/tutorial/index.html', '/en/dev/intro/ai/index.html', '/en/dev/howto/htmx/index.html']
+paths += ['/style.css', '/home.css', '/syntax.css', '/review.js', '/favicon.svg', '/alpine.svg', '/theme.js', '/app.js', '/index.json', '/en/dev/intro/tutorial/index.html', '/en/dev/intro/ai/index.html', '/en/dev/howto/htmx/index.html']
 paths += ['/fonts/' + path.name for path in (PUBLIC / 'fonts').glob('*.woff2')]
 
 

@@ -53,7 +53,7 @@ func TestDynamicServingAndStaticExport(t *testing.T) {
 		{
 			path:       "/en/dev/",
 			wantStatus: http.StatusOK,
-			contains:   []string{`id="headline"`, `id="workflow-review"`, `/en/dev/topics/workflows-and-e2e/`, `11,218`, `8.0×`, `id="tab-structure"`, `class="sidebar"`, `text/markdown`, `describedby`},
+			contains:   []string{`id="headline"`, `id="workflow-review"`, `Proof-Driven Development`, `We build these docs locally with SQLite.`, `static site generator`, `no database in production`, `id="review-time"`, `src="/review.js"`, `href="#workflow-review"`, `href="/en/dev/topics/workflows-and-e2e/"`, `href="/en/dev/howto/static-sites/"`, `cicadel e2e record --viewport iphone,pixel,desktop --profile showcase --frame`, `11,218`, `8.0×`, `id="tab-structure"`, `class="sidebar"`, `text/markdown`, `describedby`},
 		},
 		{
 			path:       "/en/dev/intro/tutorial/",
@@ -126,6 +126,46 @@ func TestDynamicServingAndStaticExport(t *testing.T) {
 		}
 	}
 
+	for _, version := range []string{"dev", "0.1.1", "0.1.2"} {
+		path := "/en/" + version + "/"
+		w := get(path)
+		if w.Code != http.StatusOK {
+			t.Errorf("GET %s: status = %d", path, w.Code)
+			continue
+		}
+		body := w.Body.String()
+		for _, want := range []string{
+			`id="headline"`, `href="#quickstart"`, `id="tab-structure"`, `id="tab-resource"`,
+			`Build full-stack web apps in Go.`, `in one compiled binary.`, `go tool cicadel startproject myapp example.com/myapp`,
+			`class="logo"`, `href="/favicon.svg"`, `class="specimen"`,
+			`Everything built in`, `Safe by default`, `One fast Go binary`, `Built for humans &amp; agents`,
+			`Cicadel borrows Django’s structure and model-driven flow`,
+			`NewResource`, `TenantScope`, `CSRFToken`, `VersionField`,
+			`11,218 req/s`, `8,547 req/s`, `1,396 req/s`, `8.0×`, `6.1×`, `1.0×`,
+			`href="` + path + `intro/tutorial/"`, `href="` + path + `topics/extensions/#jobs"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET %s: missing %q", path, want)
+			}
+		}
+		for _, obsolete := range []string{`/spark.js`, `id="spark"`, `class="spark-stage"`, `/spark.webp`, `/wings.js`, `id="wings"`, `id="wing-switch"`, `id="wing-motion"`, `class="hero-preview"`, `id="cicada"`, `/cicada.js`, `/cicada.svg`, `ascii-scene`, `Pre-knee`, `codegen-results`} {
+			if strings.Contains(body, obsolete) {
+				t.Errorf("GET %s: obsolete homepage content %q", path, obsolete)
+			}
+		}
+		if version == "dev" {
+			continue
+		}
+		if !strings.Contains(body, "Explore the code") {
+			t.Errorf("GET %s: missing release quickstart", path)
+		}
+		for _, claim := range []string{"proof-driven", "review.js", "cicadel workflows", "workflow-review", "workflows-and-e2e", "video", "static-sites", "staticsite", "cicadel e2e"} {
+			if strings.Contains(strings.ToLower(body), claim) {
+				t.Errorf("GET %s: unexpected %q", path, claim)
+			}
+		}
+	}
+
 	// Verify /index.json parses cleanly.
 	var searchEntries []map[string]string
 	if err := json.Unmarshal(get("/index.json").Body.Bytes(), &searchEntries); err != nil {
@@ -154,6 +194,9 @@ func TestDynamicServingAndStaticExport(t *testing.T) {
 
 	for _, rel := range []string{
 		"index.html",
+		"favicon.svg",
+		"alpine.svg",
+		"review.js",
 		"404.html",
 		"index.json",
 		"sitemap.xml",
@@ -161,6 +204,8 @@ func TestDynamicServingAndStaticExport(t *testing.T) {
 		"_redirects",
 		"llms.txt",
 		"llms-full.txt",
+		"en/0.1.1/index.html",
+		"en/0.1.2/index.html",
 		"en/dev/index.html",
 		"en/dev/index.md",
 		"en/dev/llms.txt",
