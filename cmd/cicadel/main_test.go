@@ -202,6 +202,7 @@ func TestSubcommandHelpExitsZero(t *testing.T) {
 		{"workflows -h", []string{"workflows", "-h"}},
 		{"workflows generate --help", []string{"workflows", "generate", "--help"}},
 		{"workflows check --help", []string{"workflows", "check", "--help"}},
+		{"workflows backfill --help", []string{"workflows", "backfill", "--help"}},
 		{"e2e --help", []string{"e2e", "--help"}},
 		{"e2e -h", []string{"e2e", "-h"}},
 		{"e2e install --help", []string{"e2e", "install", "--help"}},

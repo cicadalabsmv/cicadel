@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,8 +64,8 @@ func printE2EHelp(out io.Writer) {
 	fmt.Fprintln(out, "  test [--dir DIR] [--pkg PKG] [--run PATTERN] [--race] [--timeout DUR] [-- GO_TEST_ARGS]")
 	fmt.Fprintln(out, "    Run fast headless E2E tests with CICADEL_E2E_VIDEO=0 (zero ffmpeg requirement)")
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "  record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|WxH] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
-	fmt.Fprintln(out, "    Record workflow E2E videos and compose per-role chaptered MP4 reels and manifest.json")
+	fmt.Fprintln(out, "  record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|iphone|pixel|all|WxH[,...]] [--profile fast|review|showcase] [--overlay review|minimal|clean] [--cursor=true|false] [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
+	fmt.Fprintln(out, "    Record workflow E2E videos with animated cursor, pacing profiles, brand theming, device frames, and per-role chaptered MP4 reels")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "  gallery [--dir DIR] [--in MANIFEST] [--out DIR] [--serve] [--addr HOST:PORT]")
 	fmt.Fprintln(out, "    Generate a self-contained static HTML review gallery (and optionally serve on loopback)")
@@ -238,7 +239,23 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 	fs.SetOutput(out)
 	dir := fs.String("dir", ".", "project root directory")
 	role := fs.String("role", "", "filter workflows to a single role (CICADEL_E2E_ROLE)")
-	viewportRaw := fs.String("viewport", "", "emulated viewport preset (desktop|tablet|mobile) or WxH")
+	viewportRaw := fs.String("viewport", "", "emulated viewport preset(s) (desktop|tablet|mobile|iphone|pixel|all|WxH, comma-separated)")
+	profileRaw := fs.String("profile", string(e2e.VideoProfileReview), "recording profile (fast|review|showcase, alias: demo)")
+	overlayRaw := fs.String("overlay", "", "overlay style (review|minimal|clean; empty uses profile default)")
+	cursor := fs.Bool("cursor", true, "render animated cursor, click ripples, and target highlights")
+	slowMoRaw := fs.String("slow-mo", "", "optional extra delay per interaction (for example 150ms, max 5s)")
+	fpsVal := fs.Int("fps", 0, "override output frames per second (1..60; default from profile)")
+	browserFrame := fs.Bool("frame", false, "wrap recorded pages in a showcase window or mobile device frame")
+	frameStyleRaw := fs.String("frame-style", "", "showcase frame style (auto|macos|minimal|browser|iphone|pixel; implicitly enables --frame)")
+	themeRaw := fs.String("theme", "", "video color theme preset (slate|light|midnight|sunset|emerald)")
+	themeFile := fs.String("theme-file", "", "path to JSON video theme configuration file")
+	accentRaw := fs.String("accent", "", "override accent color hex (#RRGGBB)")
+	bgRaw := fs.String("bg", "", "override backdrop gradient hex (HEX or HEX1,HEX2)")
+	brandRaw := fs.String("brand", "", "custom brand name for intro card footer")
+	brandURLRaw := fs.String("brand-url", "", "custom URL or title displayed in showcase frame bar")
+	fontRaw := fs.String("font", "", "path to custom TrueType/OpenType font (.ttf, .otf, .ttc)")
+	cursorScale := fs.Float64("cursor-scale", 0, "cursor size multiplier (0.5..2.0, default 1.0)")
+	noIntro := fs.Bool("no-intro", false, "disable chapter intro title cards")
 	outDir := fs.String("out", "", "output directory for merged reels and manifest.json (default <dir>/videos)")
 	keepClips := fs.Bool("keep-clips", false, "preserve raw per-test clips under <out>/clips")
 	runPattern := fs.String("run", "", "go test -run regexp pattern")
@@ -254,7 +271,7 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 		return nil
 	})
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: cicadel e2e record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|WxH] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
+		fmt.Fprintln(fs.Output(), "usage: cicadel e2e record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|iphone|pixel|all|WxH[,...]] [--profile fast|review|showcase] [--overlay review|minimal|clean] [--cursor=true|false] [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
 		fmt.Fprintln(fs.Output())
 		fs.PrintDefaults()
 	}
@@ -275,12 +292,138 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 		}
 	}
 
-	var parsedVP e2e.Viewport
+	var viewports []e2e.Viewport
 	if strings.TrimSpace(*viewportRaw) != "" {
-		parsedVP, err = e2e.ParseViewport(*viewportRaw)
+		viewports, err = e2e.ParseViewportList(*viewportRaw)
 		if err != nil {
 			return usage("%v", err)
 		}
+	}
+
+	parsedProfile, err := e2e.ParseVideoProfile(*profileRaw)
+	if err != nil {
+		return usage("%v", err)
+	}
+
+	var parsedOverlay e2e.VideoOverlayMode
+	if strings.TrimSpace(*overlayRaw) != "" {
+		parsedOverlay, err = e2e.ParseVideoOverlay(*overlayRaw)
+		if err != nil {
+			return usage("%v", err)
+		}
+	}
+
+	if trimmedSlow := strings.TrimSpace(*slowMoRaw); trimmedSlow != "" {
+		d, err := time.ParseDuration(trimmedSlow)
+		if err != nil || d < 0 || d > 5*time.Second {
+			return usage("invalid --slow-mo %q: expected duration between 0s and 5s", *slowMoRaw)
+		}
+	}
+
+	var (
+		fpsExplicit         bool
+		frameExplicit       bool
+		frameStyleExplicit  bool
+		cursorScaleExplicit bool
+	)
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "fps":
+			fpsExplicit = true
+		case "frame":
+			frameExplicit = true
+		case "frame-style":
+			frameStyleExplicit = true
+		case "cursor-scale":
+			cursorScaleExplicit = true
+		}
+	})
+	if (fpsExplicit && (*fpsVal < 1 || *fpsVal > 60)) || (!fpsExplicit && (*fpsVal < 0 || *fpsVal > 60)) {
+		return usage("invalid --fps %d: must be between 1 and 60", *fpsVal)
+	}
+
+	var baseTheme video.Theme
+	var absThemeFile string
+	if trimmedFile := strings.TrimSpace(*themeFile); trimmedFile != "" {
+		absPath, absErr := filepath.Abs(trimmedFile)
+		if absErr != nil {
+			return usage("invalid --theme-file %q: %v", *themeFile, absErr)
+		}
+		loaded, loadErr := video.LoadThemeFile(absPath)
+		if loadErr != nil {
+			return usage("invalid --theme-file: %v", loadErr)
+		}
+		baseTheme = loaded
+		absThemeFile = absPath
+	}
+
+	var cliTheme video.Theme
+	if strings.TrimSpace(*themeRaw) != "" {
+		preset, pErr := video.ParseThemePreset(*themeRaw)
+		if pErr != nil {
+			return usage("%v", pErr)
+		}
+		cliTheme.Preset = preset
+	}
+	if strings.TrimSpace(*accentRaw) != "" {
+		c, cErr := video.ParseHexColor(*accentRaw)
+		if cErr != nil {
+			return usage("invalid --accent: %v", cErr)
+		}
+		cliTheme.Accent = video.FormatHexColor(c)
+	}
+	if strings.TrimSpace(*bgRaw) != "" {
+		sHex, eHex, bgErr := video.ParseBackdropColors(*bgRaw)
+		if bgErr != nil {
+			return usage("invalid --bg: %v", bgErr)
+		}
+		cliTheme.BackdropStart = sHex
+		cliTheme.BackdropEnd = eHex
+	}
+	if frameStyleExplicit || strings.TrimSpace(*frameStyleRaw) != "" {
+		style, sErr := video.ParseFrameStyle(*frameStyleRaw)
+		if sErr != nil {
+			return usage("%v", sErr)
+		}
+		cliTheme.FrameStyle = style
+		if !frameExplicit {
+			*browserFrame = true
+		}
+	}
+	if strings.TrimSpace(*brandRaw) != "" {
+		cliTheme.BrandName = strings.TrimSpace(*brandRaw)
+	}
+	if strings.TrimSpace(*brandURLRaw) != "" {
+		cliTheme.BrandURL = strings.TrimSpace(*brandURLRaw)
+	}
+	if strings.TrimSpace(*fontRaw) != "" {
+		absFont, fAbsErr := filepath.Abs(strings.TrimSpace(*fontRaw))
+		if fAbsErr != nil {
+			return usage("invalid --font %q: %v", *fontRaw, fAbsErr)
+		}
+		if fErr := video.ValidateFontPath(absFont); fErr != nil {
+			return usage("invalid --font: %v", fErr)
+		}
+		cliTheme.FontPath = absFont
+	}
+	if cursorScaleExplicit {
+		if *cursorScale < 0.5 || *cursorScale > 2.0 {
+			return usage("invalid --cursor-scale %g: must be between 0.5 and 2.0", *cursorScale)
+		}
+		cliTheme.CursorScale = *cursorScale
+	}
+
+	resolvedTheme := video.MergeTheme(baseTheme, cliTheme)
+	if strings.TrimSpace(resolvedTheme.FontPath) != "" {
+		if absFont, fAbsErr := filepath.Abs(resolvedTheme.FontPath); fAbsErr == nil {
+			resolvedTheme.FontPath = absFont
+		}
+	}
+	if !frameExplicit && strings.TrimSpace(resolvedTheme.FrameStyle) != "" {
+		*browserFrame = true
+	}
+	if tErr := video.ValidateTheme(resolvedTheme); tErr != nil {
+		return usage("%v", tErr)
 	}
 
 	ffmpegPath, ffprobePath, err := e2eFindFFmpeg()
@@ -324,6 +467,9 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 	}
 
 	goArgs := []string{"test"}
+	if !hasGoTestCountFlag(extraArgs) {
+		goArgs = append(goArgs, "-count=1")
+	}
 	if *runPattern != "" {
 		goArgs = append(goArgs, "-run", *runPattern)
 	}
@@ -338,33 +484,103 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 
 	env := setCLIEnv(os.Environ(), "CICADEL_E2E_VIDEO", "1")
 	env = setCLIEnv(env, "CICADEL_E2E_OUT_DIR", clipsDir)
+	env = setCLIEnv(env, "CICADEL_E2E_PROFILE", string(parsedProfile))
+	if *cursor {
+		env = setCLIEnv(env, "CICADEL_E2E_CURSOR", "1")
+	} else {
+		env = setCLIEnv(env, "CICADEL_E2E_CURSOR", "0")
+	}
+	if *browserFrame {
+		env = setCLIEnv(env, "CICADEL_E2E_FRAME", "1")
+	} else {
+		env = setCLIEnv(env, "CICADEL_E2E_FRAME", "0")
+	}
+	if trimmedSlow := strings.TrimSpace(*slowMoRaw); trimmedSlow != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_SLOW_MO", trimmedSlow)
+	}
+	if *fpsVal > 0 {
+		env = setCLIEnv(env, "CICADEL_E2E_FPS", strconv.Itoa(*fpsVal))
+	}
+	if parsedOverlay != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_OVERLAY", string(parsedOverlay))
+	}
 	if trimmedRole := strings.TrimSpace(*role); trimmedRole != "" {
 		env = setCLIEnv(env, "CICADEL_E2E_ROLE", trimmedRole)
 	}
-	if strings.TrimSpace(*viewportRaw) != "" {
-		env = setCLIEnv(env, "CICADEL_E2E_VIEWPORT", parsedVP.Name)
+	if absThemeFile != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_THEME_FILE", absThemeFile)
+	}
+	if resolvedTheme.Preset != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_THEME", resolvedTheme.Preset)
+	}
+	if resolvedTheme.Accent != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_ACCENT", resolvedTheme.Accent)
+	}
+	if resolvedTheme.BackdropStart != "" {
+		bgVal := resolvedTheme.BackdropStart
+		if resolvedTheme.BackdropEnd != "" && resolvedTheme.BackdropEnd != resolvedTheme.BackdropStart {
+			bgVal += "," + resolvedTheme.BackdropEnd
+		}
+		env = setCLIEnv(env, "CICADEL_E2E_BG", bgVal)
+	}
+	if resolvedTheme.FrameStyle != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_FRAME_STYLE", resolvedTheme.FrameStyle)
+	}
+	if resolvedTheme.BrandName != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_BRAND", resolvedTheme.BrandName)
+	}
+	if resolvedTheme.BrandURL != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_BRAND_URL", resolvedTheme.BrandURL)
+	}
+	if resolvedTheme.FontPath != "" {
+		env = setCLIEnv(env, "CICADEL_E2E_FONT", resolvedTheme.FontPath)
+	}
+	if resolvedTheme.CursorScale > 0 {
+		env = setCLIEnv(env, "CICADEL_E2E_CURSOR_SCALE", strconv.FormatFloat(resolvedTheme.CursorScale, 'f', -1, 64))
 	}
 	env = applyE2EGoWorkEnv(env, absDir)
 
-	cmd := exec.CommandContext(ctx, "go", goArgs...)
-	cmd.Dir = absDir
-	cmd.Env = env
-	if *jsonOut {
-		cmd.Stdout = errOut
-	} else {
-		cmd.Stdout = out
+	runPass := func(passEnv []string) error {
+		cmd := exec.CommandContext(ctx, "go", goArgs...)
+		cmd.Dir = absDir
+		cmd.Env = passEnv
+		if *jsonOut {
+			cmd.Stdout = errOut
+		} else {
+			cmd.Stdout = out
+		}
+		cmd.Stderr = errOut
+		return cmd.Run()
 	}
-	cmd.Stderr = errOut
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("e2e tests failed: %w", err)
+
+	if len(viewports) == 0 {
+		if err := runPass(env); err != nil {
+			return fmt.Errorf("e2e tests failed: %w", err)
+		}
+	} else {
+		for _, vp := range viewports {
+			if len(viewports) > 1 && !*jsonOut {
+				_, _ = fmt.Fprintf(out, "e2e record: capturing viewport %s (%dx%d)...\n", vp.Name, vp.Width, vp.Height)
+			}
+			passEnv := setCLIEnv(env, "CICADEL_E2E_VIEWPORT", vp.Name)
+			if err := runPass(passEnv); err != nil {
+				return fmt.Errorf("e2e tests failed for viewport %s: %w", vp.Name, err)
+			}
+		}
 	}
 
 	manifest, err := e2eComposeVideo(ctx, video.ComposeOptions{
-		ClipsDir:    clipsDir,
-		OutDir:      absOutDir,
-		KeepClips:   *keepClips,
-		FFmpegPath:  ffmpegPath,
-		FFprobePath: ffprobePath,
+		ClipsDir:     clipsDir,
+		OutDir:       absOutDir,
+		KeepClips:    *keepClips,
+		FFmpegPath:   ffmpegPath,
+		FFprobePath:  ffprobePath,
+		Profile:      string(parsedProfile),
+		Overlay:      string(parsedOverlay),
+		FPS:          *fpsVal,
+		BrowserFrame: *browserFrame,
+		NoIntro:      *noIntro,
+		Theme:        resolvedTheme,
 	})
 	if err != nil {
 		return err
@@ -528,6 +744,15 @@ func splitDashDash(args []string) (flagArgs, extraArgs []string) {
 		}
 	}
 	return args, nil
+}
+
+func hasGoTestCountFlag(args []string) bool {
+	for _, a := range args {
+		if a == "-count" || strings.HasPrefix(a, "-count=") {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveExistingDir(dir string) (string, error) {

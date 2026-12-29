@@ -272,3 +272,141 @@ func HandleSettings(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("expected root inside testdata to be scanned, got %+v", cat.Workflows)
 	}
 }
+
+func TestScanDirMultiViewWorkflowPartsAndHandlerCoords(t *testing.T) {
+	root := t.TempDir()
+
+	writeProjectFile(t, root, "apps/checkout/views.go", `package checkout
+
+import "net/http"
+
+// cicadel:workflow CHECKOUT-01 role=customer cadence=on-demand title="Complete Checkout"
+// As a customer, I want to complete checkout so that my order ships.
+func HandleStart(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte("<h1>Checkout</h1>"))
+}
+
+// cicadel:workflow-part CHECKOUT-01 step="shipping"
+func HandleShipping(w http.ResponseWriter, r *http.Request) {
+	w.Write([]byte("<h1>Shipping</h1>"))
+}
+
+func HandleConfirm(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte("<h1>Confirm</h1>"))
+}
+
+func HandleReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte("<h1>Review</h1>"))
+}
+
+func HandleReceipt(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte("<h1>Receipt</h1>"))
+}
+
+// cicadel:workflow-part CHECKOUT-01 step="standalone helper" route="POST /checkout/coupon"
+func HandleStandaloneCoupon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte("<h1>Coupon</h1>"))
+}
+
+// cicadel:workflow PUBLIC-01 role=public title="Public Catalog"
+// As a visitor, I want to browse products so that I can decide what to buy.
+func HandlePublicCatalog(w http.ResponseWriter, r *http.Request) {
+	w.Write([]byte("<h1>Catalog</h1>"))
+}
+
+// cicadel:workflow-part PUBLIC-01 step="detail"
+func HandlePublicDetail(w http.ResponseWriter, r *http.Request) {
+	w.Write([]byte("<h1>Product Detail</h1>"))
+}
+
+func HandleUnconnected(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+`)
+
+	writeProjectFile(t, root, "apps/checkout/urls.go", `package checkout
+
+import (
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
+)
+
+func Routes() []urls.Route {
+	reviewSpec := workflows.PartSpec("CHECKOUT-01", "review")
+	receiptRoute := urls.Path("GET", "/receipt", "receipt", HandleReceipt)
+	receiptRoute = urls.WithWorkflowPart(receiptRoute, "CHECKOUT-01", "receipt")
+
+	return urls.Include("/checkout", "checkout",
+		urls.Path("GET", "/", "start", HandleStart),
+		urls.Path("POST", "/shipping", "shipping", HandleShipping),
+		urls.WithWorkflowPart(urls.Path("POST", "/confirm", "confirm", HandleConfirm), "CHECKOUT-01", "confirm"),
+		urls.WithWorkflow(urls.Path("GET", "/review", "review", HandleReview), reviewSpec),
+		receiptRoute,
+		urls.LoginNotRequired(urls.Path("GET", "/catalog", "catalog", HandlePublicCatalog)),
+		urls.LoginNotRequired(urls.Path("GET", "/catalog/{id}", "detail", HandlePublicDetail)),
+		urls.Path("GET", "/unconnected", "unconnected", HandleUnconnected),
+	)
+}
+`)
+
+	cat, err := ScanDir(root)
+	if err != nil {
+		t.Fatalf("ScanDir: %v", err)
+	}
+
+	if len(cat.Workflows) != 2 {
+		t.Fatalf("Workflows count = %d, want 2: %+v", len(cat.Workflows), cat.Workflows)
+	}
+	if len(cat.Parts) != 6 {
+		t.Fatalf("Parts count = %d, want 6: %+v", len(cat.Parts), cat.Parts)
+	}
+	if len(cat.Unannotated) != 1 {
+		t.Fatalf("Unannotated count = %d, want 1: %+v", len(cat.Unannotated), cat.Unannotated)
+	}
+	u := cat.Unannotated[0]
+	if u.Symbol != "HandleUnconnected" || u.File != "apps/checkout/urls.go" || u.HandlerFile != "apps/checkout/views.go" || u.HandlerLine == 0 {
+		t.Fatalf("expected distinct route & handler coords on UnannotatedTarget, got %+v", u)
+	}
+
+	byID := map[string]Spec{}
+	for _, w := range cat.Workflows {
+		byID[w.ID] = w
+	}
+	co := byID["CHECKOUT-01"]
+	if co.Method != "GET" || co.Path != "/checkout/" {
+		t.Fatalf("primary workflow endpoint corrupted: %s %s", co.Method, co.Path)
+	}
+	if len(co.Endpoints) != 5 {
+		t.Fatalf("CHECKOUT-01 Endpoints count = %d, want 5: %+v", len(co.Endpoints), co.Endpoints)
+	}
+	steps := make([]string, 0, len(co.Endpoints))
+	for _, ep := range co.Endpoints {
+		steps = append(steps, ep.Step)
+		if ep.HandlerFile == "" || ep.HandlerLine == 0 {
+			t.Errorf("endpoint %+v missing HandlerFile/HandlerLine", ep)
+		}
+	}
+	for _, wantStep := range []string{"shipping", "confirm", "review", "receipt", "standalone helper"} {
+		if !slices.Contains(steps, wantStep) {
+			t.Errorf("CHECKOUT-01 Endpoints missing step %q (got %v)", wantStep, steps)
+		}
+	}
+
+	// Authenticated HTML part (HandleShipping) without Cache-Control: no-store must trigger missing_no_store,
+	// while public workflow part (HandlePublicDetail) must NOT trigger missing_no_store.
+	var noStoreAnoms []Anomaly
+	for _, a := range cat.Anomalies {
+		if a.Code == CodeMissingNoStore {
+			noStoreAnoms = append(noStoreAnoms, a)
+		}
+	}
+	if len(noStoreAnoms) != 1 || noStoreAnoms[0].Symbol != "HandleShipping" || noStoreAnoms[0].WorkflowID != "CHECKOUT-01" {
+		t.Fatalf("expected single missing_no_store on HandleShipping (CHECKOUT-01), got %+v", noStoreAnoms)
+	}
+}

@@ -14,12 +14,13 @@ import (
 	"strings"
 )
 
-// Catalog holds all workflows, internal opt-outs, unannotated routes/resources,
-// E2E traceability links, and pre-E2E RBAC/parity anomalies discovered by
-// scanning a project directory.
+// Catalog holds all workflows, workflow parts, internal opt-outs, unannotated
+// routes/resources, E2E traceability links, and pre-E2E RBAC/parity anomalies
+// discovered by scanning a project directory.
 type Catalog struct {
 	Dir         string              `json:"dir"`
 	Workflows   []Spec              `json:"workflows"`
+	Parts       []Spec              `json:"parts,omitempty"`
 	Internal    []Spec              `json:"internal,omitempty"`
 	Unannotated []UnannotatedTarget `json:"unannotated,omitempty"`
 	E2ELinks    []E2ELink           `json:"e2e_links,omitempty"`
@@ -39,6 +40,8 @@ type UnannotatedTarget struct {
 	Symbol           string `json:"symbol,omitempty"`
 	File             string `json:"file"`
 	Line             int    `json:"line"`
+	HandlerFile      string `json:"handler_file,omitempty"`
+	HandlerLine      int    `json:"handler_line,omitempty"`
 	LoginNotRequired bool   `json:"login_not_required,omitempty"`
 }
 
@@ -117,9 +120,19 @@ type discoveredRoute struct {
 	loginNotRequired bool
 	spec             *Spec
 	handlerFunc      *funcInfo
+	handlerPkg       *scannedPackage
 	inlineBody       *ast.BlockStmt
 	inlineHasNoStore bool
 	inlineIsJSONOnly bool
+}
+
+type scannedPart struct {
+	spec        Spec
+	sp          *scannedPackage
+	dr          *discoveredRoute
+	fn          *funcInfo
+	handlerFile string
+	handlerLine int
 }
 
 // ScanDir walks dir and extracts workflow specs, routes, views.Resource
@@ -240,11 +253,12 @@ func ScanDir(dir string) (*Catalog, error) {
 		Dir:       absDir,
 		Workflows: []Spec{},
 	}
+	var scannedParts []scannedPart
 
 	// Pass 2: discover routes, views.Resource definitions, standalone handlers, and E2E links.
 	for _, pkgDir := range pkgDirs {
 		sp := pkgByDir[pkgDir]
-		scanPackageRoutesAndResources(fset, sp, pkgsByName, cat)
+		scanPackageRoutesAndResources(fset, sp, pkgsByName, cat, &scannedParts)
 	}
 
 	// Pass 3: add standalone annotated handlers not already consumed by routes/resources.
@@ -267,12 +281,23 @@ func ScanDir(dir string) (*Catalog, error) {
 			if spec.Line == 0 {
 				spec.Line = fn.line
 			}
-			if spec.Title == "" && !spec.Internal {
-				spec.Title = DeriveTitle(spec.Symbol, spec.RouteName, spec.Path)
-			}
 			if spec.Internal {
 				cat.Internal = append(cat.Internal, spec)
 				continue
+			}
+			if spec.PartOf != "" {
+				cat.Parts = append(cat.Parts, spec)
+				scannedParts = append(scannedParts, scannedPart{
+					spec:        spec,
+					sp:          sp,
+					fn:          fn,
+					handlerFile: fn.file,
+					handlerLine: fn.line,
+				})
+				continue
+			}
+			if spec.Title == "" {
+				spec.Title = DeriveTitle(spec.Symbol, spec.RouteName, spec.Path)
 			}
 			if spec.AuthSummary == "" {
 				if slices.Contains(spec.Roles, "public") {
@@ -308,7 +333,7 @@ func ScanDir(dir string) (*Catalog, error) {
 		}
 	}
 
-	finalizeCatalog(cat)
+	finalizeCatalog(cat, scannedParts)
 	return cat, nil
 }
 
@@ -395,6 +420,12 @@ func indexPackage(fset *token.FileSet, sp *scannedPackage) {
 							continue
 						}
 						val := vs.Values[i]
+						if call, ok := val.(*ast.CallExpr); ok {
+							if ws, ok := extractPartSpecFromCall(call, sf.workflowsAlias, sp.consts); ok {
+								sp.specVars[name.Name] = ws
+								continue
+							}
+						}
 						if lit, ok := unwrapCompositeLit(val); ok {
 							if isWorkflowSpecType(lit.Type, sf.workflowsAlias) {
 								if ws, ok := extractSpecFromCompositeLit(lit, sp.consts); ok {
@@ -704,7 +735,7 @@ func helperSetsNoStore(sp *scannedPackage, fn *funcInfo, visited map[*funcInfo]b
 	return false
 }
 
-func scanPackageRoutesAndResources(fset *token.FileSet, sp *scannedPackage, pkgsByName map[string][]*scannedPackage, cat *Catalog) {
+func scanPackageRoutesAndResources(fset *token.FileSet, sp *scannedPackage, pkgsByName map[string][]*scannedPackage, cat *Catalog, parts *[]scannedPart) {
 	for _, sf := range sp.files {
 		visitedCalls := map[*ast.CallExpr]bool{}
 		var routes []*discoveredRoute
@@ -737,7 +768,7 @@ func scanPackageRoutesAndResources(fset *token.FileSet, sp *scannedPackage, pkgs
 							fset, sf, sp, pkgsByName, val,
 							routeContext{stmtDoc: doc}, nil,
 							visitedCalls, localSpecVars, localResConfigs, localRouteVars,
-							&routes, cat,
+							&routes, cat, parts,
 						)
 					}
 				}
@@ -753,14 +784,14 @@ func scanPackageRoutesAndResources(fset *token.FileSet, sp *scannedPackage, pkgs
 				scanStmtList(
 					fset, sf, sp, pkgsByName, d.Body.List,
 					enclosingFn, visitedCalls, fnSpecVars, fnResConfigs, fnRouteVars,
-					&routes, cat,
+					&routes, cat, parts,
 				)
 			}
 		}
 
 		// Finalize discovered routes in this file.
 		for _, dr := range routes {
-			finalizeDiscoveredRoute(sp, dr, cat)
+			finalizeDiscoveredRoute(sp, dr, cat, parts)
 		}
 	}
 }
@@ -778,6 +809,7 @@ func scanStmtList(
 	routeVars map[string]*discoveredRoute,
 	routes *[]*discoveredRoute,
 	cat *Catalog,
+	parts *[]scannedPart,
 ) {
 	for _, stmt := range stmts {
 		switch s := stmt.(type) {
@@ -790,6 +822,12 @@ func scanStmtList(
 					}
 				}
 				if lhsName != "" {
+					if call, ok := rhs.(*ast.CallExpr); ok {
+						if ws, ok := extractPartSpecFromCall(call, sf.workflowsAlias, sp.consts); ok {
+							specVars[lhsName] = ws
+							continue
+						}
+					}
 					if lit, ok := unwrapCompositeLit(rhs); ok {
 						if isWorkflowSpecType(lit.Type, sf.workflowsAlias) {
 							if ws, ok := extractSpecFromCompositeLit(lit, sp.consts); ok {
@@ -813,7 +851,7 @@ func scanStmtList(
 					fset, sf, sp, pkgsByName, rhs,
 					routeContext{}, enclosingFn,
 					visitedCalls, specVars, resConfigs, routeVars,
-					routes, cat,
+					routes, cat, parts,
 				)
 				if lhsName != "" && len(*routes) == before+1 {
 					routeVars[lhsName] = (*routes)[before]
@@ -832,6 +870,12 @@ func scanStmtList(
 							lhsName = vs.Names[i].Name
 						}
 						if lhsName != "" {
+							if call, ok := val.(*ast.CallExpr); ok {
+								if ws, ok := extractPartSpecFromCall(call, sf.workflowsAlias, sp.consts); ok {
+									specVars[lhsName] = ws
+									continue
+								}
+							}
 							if lit, ok := unwrapCompositeLit(val); ok {
 								if isWorkflowSpecType(lit.Type, sf.workflowsAlias) {
 									if ws, ok := extractSpecFromCompositeLit(lit, sp.consts); ok {
@@ -848,7 +892,7 @@ func scanStmtList(
 							fset, sf, sp, pkgsByName, val,
 							routeContext{stmtDoc: vs.Doc}, enclosingFn,
 							visitedCalls, specVars, resConfigs, routeVars,
-							routes, cat,
+							routes, cat, parts,
 						)
 					}
 				}
@@ -859,7 +903,7 @@ func scanStmtList(
 					fset, sf, sp, pkgsByName, res,
 					routeContext{}, enclosingFn,
 					visitedCalls, specVars, resConfigs, routeVars,
-					routes, cat,
+					routes, cat, parts,
 				)
 			}
 		case *ast.ExprStmt:
@@ -867,33 +911,33 @@ func scanStmtList(
 				fset, sf, sp, pkgsByName, s.X,
 				routeContext{}, enclosingFn,
 				visitedCalls, specVars, resConfigs, routeVars,
-				routes, cat,
+				routes, cat, parts,
 			)
 		case *ast.BlockStmt:
-			scanStmtList(fset, sf, sp, pkgsByName, s.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+			scanStmtList(fset, sf, sp, pkgsByName, s.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 		case *ast.IfStmt:
 			if s.Init != nil {
-				scanStmtList(fset, sf, sp, pkgsByName, []ast.Stmt{s.Init}, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanStmtList(fset, sf, sp, pkgsByName, []ast.Stmt{s.Init}, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			}
 			if s.Body != nil {
-				scanStmtList(fset, sf, sp, pkgsByName, s.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanStmtList(fset, sf, sp, pkgsByName, s.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			}
 			if s.Else != nil {
-				scanStmtList(fset, sf, sp, pkgsByName, []ast.Stmt{s.Else}, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanStmtList(fset, sf, sp, pkgsByName, []ast.Stmt{s.Else}, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			}
 		case *ast.ForStmt:
 			if s.Body != nil {
-				scanStmtList(fset, sf, sp, pkgsByName, s.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanStmtList(fset, sf, sp, pkgsByName, s.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			}
 		case *ast.RangeStmt:
 			if s.Body != nil {
-				scanStmtList(fset, sf, sp, pkgsByName, s.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanStmtList(fset, sf, sp, pkgsByName, s.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			}
 		case *ast.SwitchStmt:
 			if s.Body != nil {
 				for _, clause := range s.Body.List {
 					if cc, ok := clause.(*ast.CaseClause); ok {
-						scanStmtList(fset, sf, sp, pkgsByName, cc.Body, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+						scanStmtList(fset, sf, sp, pkgsByName, cc.Body, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 					}
 				}
 			}
@@ -938,6 +982,20 @@ func tryMutateRouteVar(
 			}
 		}
 		return dr
+	case "WithWorkflowPart":
+		if len(call.Args) >= 2 {
+			if wfID, ok := evalStringExpr(call.Args[1], sp.consts); ok {
+				var steps []string
+				for _, arg := range call.Args[2:] {
+					if s, ok := evalStringExpr(arg, sp.consts); ok {
+						steps = append(steps, s)
+					}
+				}
+				ws := PartSpec(wfID, steps...)
+				dr.spec = &ws
+			}
+		}
+		return dr
 	case "InternalRoute":
 		reason := ""
 		if len(call.Args) >= 2 {
@@ -963,6 +1021,7 @@ func scanExprForRoutesAndResources(
 	routeVars map[string]*discoveredRoute,
 	routes *[]*discoveredRoute,
 	cat *Catalog,
+	parts *[]scannedPart,
 ) {
 	if expr == nil {
 		return
@@ -970,23 +1029,23 @@ func scanExprForRoutesAndResources(
 
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
-		scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.X, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+		scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.X, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 
 	case *ast.CompositeLit:
 		for _, elt := range e.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
-				scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, kv.Value, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, kv.Value, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			} else {
-				scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, elt, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+				scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, elt, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 			}
 		}
 
 	case *ast.UnaryExpr:
-		scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.X, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+		scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.X, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 
 	case *ast.FuncLit:
 		if e.Body != nil {
-			scanStmtList(fset, sf, sp, pkgsByName, e.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+			scanStmtList(fset, sf, sp, pkgsByName, e.Body.List, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 		}
 
 	case *ast.CallExpr:
@@ -1019,7 +1078,7 @@ func scanExprForRoutesAndResources(
 									continue
 								}
 							}
-							scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, arg, nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+							scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, arg, nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 						}
 						return
 					}
@@ -1033,7 +1092,7 @@ func scanExprForRoutesAndResources(
 								return
 							}
 						}
-						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 						return
 					}
 				case "LoginNotRequiredRoutes":
@@ -1046,7 +1105,7 @@ func scanExprForRoutesAndResources(
 								continue
 							}
 						}
-						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, arg, nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, arg, nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 					}
 					return
 				case "WithWorkflow":
@@ -1064,7 +1123,32 @@ func scanExprForRoutesAndResources(
 								return
 							}
 						}
-						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
+						return
+					}
+				case "WithWorkflowPart":
+					if len(e.Args) >= 2 {
+						nextCtx := ctx
+						if wfID, ok := evalStringExpr(e.Args[1], sp.consts); ok {
+							var steps []string
+							for _, arg := range e.Args[2:] {
+								if s, ok := evalStringExpr(arg, sp.consts); ok {
+									steps = append(steps, s)
+								}
+							}
+							ws := PartSpec(wfID, steps...)
+							nextCtx.attachedSpec = &ws
+						}
+						if id, ok := e.Args[0].(*ast.Ident); ok {
+							if dr, exists := routeVars[id.Name]; exists {
+								if nextCtx.attachedSpec != nil {
+									cp := nextCtx.attachedSpec.Clone()
+									dr.spec = &cp
+								}
+								return
+							}
+						}
+						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 						return
 					}
 				case "InternalRoute":
@@ -1082,7 +1166,7 @@ func scanExprForRoutesAndResources(
 								return
 							}
 						}
-						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+						scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, e.Args[0], nextCtx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 						return
 					}
 				case "Path":
@@ -1096,14 +1180,14 @@ func scanExprForRoutesAndResources(
 
 			// Check views.NewResource[T](cfg)
 			if isAlias(sel.X, sf.viewsAlias, "views") && sel.Sel.Name == "NewResource" && len(e.Args) >= 1 {
-				scanNewResourceCall(fset, sf, sp, e, ctx, enclosingFn, specVars, resConfigs, cat)
+				scanNewResourceCall(fset, sf, sp, e, ctx, enclosingFn, specVars, resConfigs, cat, parts)
 				return
 			}
 		}
 
 		// Recurse into arguments of arbitrary calls (such as append, cicadel.New, etc.).
 		for _, arg := range e.Args {
-			scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, arg, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat)
+			scanExprForRoutesAndResources(fset, sf, sp, pkgsByName, arg, ctx, enclosingFn, visitedCalls, specVars, resConfigs, routeVars, routes, cat, parts)
 		}
 	}
 }
@@ -1165,6 +1249,7 @@ func extractDiscoveredRoute(
 		fn, sym, targetPkg := resolveHandlerFunc(sf, sp, pkgsByName, handlerExpr)
 		dr.symbol = sym
 		dr.handlerFunc = fn
+		dr.handlerPkg = targetPkg
 		if fn != nil {
 			fn.mountedByRoute = true
 			if targetPkg != nil && targetPkg.moduleName != "" {
@@ -1244,9 +1329,9 @@ func resolveHandlerFunc(
 	return nil, "", sp
 }
 
-func finalizeDiscoveredRoute(sp *scannedPackage, dr *discoveredRoute, cat *Catalog) {
+func finalizeDiscoveredRoute(sp *scannedPackage, dr *discoveredRoute, cat *Catalog, parts *[]scannedPart) {
 	if dr.spec == nil {
-		cat.Unannotated = append(cat.Unannotated, UnannotatedTarget{
+		u := UnannotatedTarget{
 			Kind:             "route",
 			Module:           dr.module,
 			Method:           dr.method,
@@ -1256,7 +1341,12 @@ func finalizeDiscoveredRoute(sp *scannedPackage, dr *discoveredRoute, cat *Catal
 			File:             dr.file,
 			Line:             dr.line,
 			LoginNotRequired: dr.loginNotRequired,
-		})
+		}
+		if dr.handlerFunc != nil {
+			u.HandlerFile = dr.handlerFunc.file
+			u.HandlerLine = dr.handlerFunc.line
+		}
+		cat.Unannotated = append(cat.Unannotated, u)
 		// Even without a workflow spec, check authenticated HTML no-store when body is available.
 		checkRouteNoStore(sp, dr, "", false, cat)
 		return
@@ -1286,6 +1376,23 @@ func finalizeDiscoveredRoute(sp *scannedPackage, dr *discoveredRoute, cat *Catal
 	}
 	if spec.Internal {
 		cat.Internal = append(cat.Internal, spec)
+		return
+	}
+	if spec.PartOf != "" {
+		cat.Parts = append(cat.Parts, spec)
+		var hf string
+		var hl int
+		if dr.handlerFunc != nil {
+			hf = dr.handlerFunc.file
+			hl = dr.handlerFunc.line
+		}
+		*parts = append(*parts, scannedPart{
+			spec:        spec,
+			sp:          sp,
+			dr:          dr,
+			handlerFile: hf,
+			handlerLine: hl,
+		})
 		return
 	}
 	if spec.Title == "" {
@@ -1342,7 +1449,11 @@ func checkRouteNoStore(sp *scannedPackage, dr *discoveredRoute, workflowID strin
 		if dr.handlerFunc.body == nil || dr.handlerFunc.isJSONOnly {
 			return
 		}
-		if !packageFuncHasNoStore(sp, dr.handlerFunc) {
+		targetPkg := sp
+		if dr.handlerPkg != nil {
+			targetPkg = dr.handlerPkg
+		}
+		if !packageFuncHasNoStore(targetPkg, dr.handlerFunc) {
 			cat.Anomalies = append(cat.Anomalies, Anomaly{
 				Code:       CodeMissingNoStore,
 				File:       dr.handlerFunc.file,
@@ -1389,6 +1500,7 @@ func scanNewResourceCall(
 	specVars map[string]Spec,
 	resConfigs map[string]*ast.CompositeLit,
 	cat *Catalog,
+	parts *[]scannedPart,
 ) {
 	var cfgLit *ast.CompositeLit
 	switch arg := call.Args[0].(type) {
@@ -1556,6 +1668,14 @@ func scanNewResourceCall(
 		}
 		if spec.Internal {
 			cat.Internal = append(cat.Internal, spec)
+		} else if spec.PartOf != "" {
+			cat.Parts = append(cat.Parts, spec)
+			*parts = append(*parts, scannedPart{
+				spec:        spec,
+				sp:          sp,
+				handlerFile: spec.File,
+				handlerLine: spec.Line,
+			})
 		} else {
 			cat.Workflows = append(cat.Workflows, spec)
 		}
@@ -1593,14 +1713,22 @@ func scanNewResourceCall(
 		if spec.Line == 0 {
 			spec.Line = act.line
 		}
-		if spec.Title == "" && !spec.Internal {
+		if spec.Title == "" && !spec.Internal && spec.PartOf == "" {
 			spec.Title = DeriveTitle(act.name, spec.RouteName, spec.Path)
 		}
-		if spec.AuthSummary == "" && !spec.Internal {
+		if spec.AuthSummary == "" && !spec.Internal && spec.PartOf == "" {
 			spec.AuthSummary = summarizeResourceAuth(hasScope, hasPolicy, hasAuthorize, hasCSRF)
 		}
 		if spec.Internal {
 			cat.Internal = append(cat.Internal, spec)
+		} else if spec.PartOf != "" {
+			cat.Parts = append(cat.Parts, spec)
+			*parts = append(*parts, scannedPart{
+				spec:        spec,
+				sp:          sp,
+				handlerFile: spec.File,
+				handlerLine: spec.Line,
+			})
 		} else {
 			cat.Workflows = append(cat.Workflows, spec)
 		}
@@ -1820,7 +1948,7 @@ func extractWorkflowIDFromCallArgs(args []ast.Expr, consts map[string]string) st
 	return ""
 }
 
-func finalizeCatalog(cat *Catalog) {
+func finalizeCatalog(cat *Catalog, scannedParts []scannedPart) {
 	// Deduplicate and sort E2E links.
 	cat.E2ELinks = dedupeAndSortE2ELinks(cat.E2ELinks)
 
@@ -1840,6 +1968,26 @@ func finalizeCatalog(cat *Catalog) {
 			return a.Symbol < b.Symbol
 		}
 		return a.Path < b.Path
+	})
+
+	sort.Slice(cat.Parts, func(i, j int) bool {
+		a, b := cat.Parts[i], cat.Parts[j]
+		if a.PartOf != b.PartOf {
+			return a.PartOf < b.PartOf
+		}
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Method != b.Method {
+			return a.Method < b.Method
+		}
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		return a.Symbol < b.Symbol
 	})
 
 	sort.Slice(cat.Internal, func(i, j int) bool {
@@ -1870,6 +2018,76 @@ func finalizeCatalog(cat *Catalog) {
 		return a.Path < b.Path
 	})
 
+	// Index workflows by ID and links by WorkflowID.
+	byID := make(map[string]*Spec, len(cat.Workflows))
+	for i := range cat.Workflows {
+		w := &cat.Workflows[i]
+		if w.ID != "" {
+			if _, exists := byID[w.ID]; !exists {
+				byID[w.ID] = w
+			}
+		}
+	}
+
+	// Attach multi-view workflow parts to their parent workflow and run parity
+	// checks using the parent workflow's roles.
+	for _, part := range scannedParts {
+		parent, ok := byID[part.spec.PartOf]
+		if !ok {
+			continue
+		}
+		parent.Endpoints = append(parent.Endpoints, Endpoint{
+			Method:      part.spec.Method,
+			Path:        part.spec.Path,
+			RouteName:   part.spec.RouteName,
+			Symbol:      part.spec.Symbol,
+			File:        part.spec.File,
+			Line:        part.spec.Line,
+			HandlerFile: part.handlerFile,
+			HandlerLine: part.handlerLine,
+			Step:        part.spec.Step,
+		})
+		hasPublic := slices.Contains(parent.Roles, "public")
+		if part.dr != nil {
+			checkRouteNoStore(part.sp, part.dr, parent.ID, hasPublic, cat)
+		} else if part.fn != nil && part.fn.isHTTPHandler && !hasPublic && !strings.HasPrefix(part.spec.Path, "/api/") && !part.fn.isJSONOnly && !packageFuncHasNoStore(part.sp, part.fn) {
+			cat.Anomalies = append(cat.Anomalies, Anomaly{
+				Code:       CodeMissingNoStore,
+				File:       part.fn.file,
+				Line:       part.fn.line,
+				WorkflowID: parent.ID,
+				Symbol:     part.spec.Symbol,
+				Method:     part.spec.Method,
+				Path:       part.spec.Path,
+				Message:    fmt.Sprintf("authenticated HTML handler %s does not set Cache-Control: no-store", part.spec.Symbol),
+				FixHint:    `Set w.Header().Set("Cache-Control", "no-store") in authenticated HTML handlers (or use views.NewResource).`,
+			})
+		}
+	}
+	for i := range cat.Workflows {
+		eps := cat.Workflows[i].Endpoints
+		if len(eps) > 1 {
+			sort.Slice(eps, func(a, b int) bool {
+				if eps[a].File != eps[b].File {
+					return eps[a].File < eps[b].File
+				}
+				if eps[a].Line != eps[b].Line {
+					return eps[a].Line < eps[b].Line
+				}
+				if eps[a].Method != eps[b].Method {
+					return eps[a].Method < eps[b].Method
+				}
+				if eps[a].Path != eps[b].Path {
+					return eps[a].Path < eps[b].Path
+				}
+				if eps[a].Symbol != eps[b].Symbol {
+					return eps[a].Symbol < eps[b].Symbol
+				}
+				return eps[a].Step < eps[b].Step
+			})
+		}
+	}
+
 	sort.Slice(cat.Anomalies, func(i, j int) bool {
 		a, b := cat.Anomalies[i], cat.Anomalies[j]
 		if a.File != b.File {
@@ -1883,17 +2101,6 @@ func finalizeCatalog(cat *Catalog) {
 		}
 		return a.WorkflowID < b.WorkflowID
 	})
-
-	// Index workflows by ID and links by WorkflowID.
-	byID := make(map[string]*Spec, len(cat.Workflows))
-	for i := range cat.Workflows {
-		w := &cat.Workflows[i]
-		if w.ID != "" {
-			if _, exists := byID[w.ID]; !exists {
-				byID[w.ID] = w
-			}
-		}
-	}
 	linksByID := make(map[string][]E2ELink)
 	for _, l := range cat.E2ELinks {
 		linksByID[l.WorkflowID] = append(linksByID[l.WorkflowID], l)

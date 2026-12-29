@@ -11,7 +11,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 )
 
-const workflowsUsage = "usage: cicadel workflows <generate|check> [flags]"
+const workflowsUsage = "usage: cicadel workflows <generate|check|backfill> [flags]"
 
 func runWorkflows(args []string, out io.Writer) error {
 	if len(args) == 0 {
@@ -25,6 +25,8 @@ func runWorkflows(args []string, out io.Writer) error {
 		return runWorkflowsGenerate(args[1:], out)
 	case "check":
 		return runWorkflowsCheck(args[1:], out)
+	case "backfill":
+		return runWorkflowsBackfill(args[1:], out)
 	default:
 		return usage("unknown workflows subcommand %q\n%s", args[0], workflowsUsage)
 	}
@@ -45,6 +47,13 @@ func printWorkflowsHelp(out io.Writer) {
 	fmt.Fprintln(out, "    --out DIR          Generated docs directory to check (default <dir>/agentdocs/workflows)")
 	fmt.Fprintln(out, "    --strict           Fail on warnings (unannotated routes, missing E2E coverage, missing docs, anomalies)")
 	fmt.Fprintln(out, "    --json             Emit JSON check report")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "  backfill [flags]   Inspect unconnected views, uncovered workflows, and deterministic next steps (read-only)")
+	fmt.Fprintln(out, "    --dir DIR          Project root directory (default .)")
+	fmt.Fprintln(out, "    --out DIR          Generated docs directory to check (default <dir>/agentdocs/workflows)")
+	fmt.Fprintln(out, "    --module MOD       Focus on a single module")
+	fmt.Fprintln(out, "    --limit N          Maximum unconnected views / uncovered workflows to display (0 = all)")
+	fmt.Fprintln(out, "    --json             Emit JSON backfill report")
 }
 
 func runWorkflowsGenerate(args []string, out io.Writer) error {
@@ -156,4 +165,46 @@ func runWorkflowsCheck(args []string, out io.Writer) error {
 		return fmt.Errorf("workflows check failed: %d error(s)", report.Summary.Errors)
 	}
 	return nil
+}
+
+func runWorkflowsBackfill(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("workflows backfill", flag.ContinueOnError)
+	fs.SetOutput(out)
+	var opts workflows.BackfillOptions
+	var jsonOut bool
+	fs.StringVar(&opts.Dir, "dir", ".", "project root directory")
+	fs.StringVar(&opts.OutDir, "out", "", "generated docs directory to check (default <dir>/agentdocs/workflows)")
+	fs.StringVar(&opts.Module, "module", "", "filter unconnected views and uncovered workflows to a single module")
+	fs.IntVar(&opts.Limit, "limit", 0, "maximum unconnected views / uncovered workflows to display (0 = all)")
+	fs.BoolVar(&jsonOut, "json", false, "emit JSON backfill report")
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--limit N] [--json]")
+		fmt.Fprintln(fs.Output())
+		fs.PrintDefaults()
+	}
+
+	pos, err := parseInterspersedFlags(fs, args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return management.UsageError{Err: err}
+	}
+	if len(pos) != 0 {
+		return usage("workflows backfill takes no positional arguments\nusage: cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--limit N] [--json]")
+	}
+	if opts.Limit < 0 {
+		return usage("--limit must be >= 0\nusage: cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--limit N] [--json]")
+	}
+
+	report, err := workflows.BuildBackfillReport(opts)
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(report)
+	}
+	return workflows.FormatBackfillText(out, report)
 }

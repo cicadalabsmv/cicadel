@@ -13,9 +13,10 @@ type parsedToken struct {
 	hasKey bool
 }
 
-// ParseCommentGroup parses structured cicadel:workflow, cicadel:workflow-internal,
-// cicadel:deny, and cicadel:handoff directives from a Go comment group.
-// It returns (spec, true) if a workflow or internal directive was found.
+// ParseCommentGroup parses structured cicadel:workflow, cicadel:workflow-part,
+// cicadel:workflow-internal, cicadel:deny, and cicadel:handoff directives from
+// a Go comment group. It returns (spec, true) if a workflow, part, or internal
+// directive was found.
 func ParseCommentGroup(cg *ast.CommentGroup) (Spec, bool) {
 	if cg == nil || len(cg.List) == 0 {
 		return Spec{}, false
@@ -97,6 +98,38 @@ func ParseDocLines(lines []string) (Spec, bool) {
 			}
 			if spec.InternalReason == "" && len(positional) > 0 {
 				spec.InternalReason = strings.Join(positional, " ")
+			}
+			continue
+		}
+
+		if rest, ok := cutDirective(line, "cicadel:workflow-part"); ok {
+			flushStory()
+			found = true
+			spec.ID = ""
+			tokens := tokenizeDirective(rest)
+			var positional []string
+			for _, tok := range tokens {
+				if !tok.hasKey {
+					positional = append(positional, tok.value)
+					continue
+				}
+				switch strings.ToLower(tok.key) {
+				case "id", "workflow", "part_of", "target":
+					spec.PartOf = tok.value
+				case "step", "desc", "description":
+					spec.Step = tok.value
+				case "route":
+					applyRouteSpec(&spec, tok.value)
+				case "module":
+					spec.Module = tok.value
+				}
+			}
+			if spec.PartOf == "" && len(positional) > 0 {
+				spec.PartOf = positional[0]
+				positional = positional[1:]
+			}
+			if spec.Step == "" && len(positional) > 0 {
+				spec.Step = strings.Join(positional, " ")
 			}
 			continue
 		}
@@ -359,9 +392,10 @@ func tokenizeDirective(input string) []parsedToken {
 	return tokens
 }
 
-// extractSpecFromExpr statically extracts a workflows.Spec literal from expr
-// (supporting workflows.Spec{...}, &workflows.Spec{...}, or package-level
-// variable references resolved via vars).
+// extractSpecFromExpr statically extracts a workflows.Spec literal or
+// workflows.PartSpec(...) call from expr (supporting workflows.Spec{...},
+// &workflows.Spec{...}, workflows.PartSpec(...), or package-level variable
+// references resolved via specVars).
 func extractSpecFromExpr(expr ast.Expr, consts map[string]string, specVars map[string]Spec) (Spec, bool) {
 	if expr == nil {
 		return Spec{}, false
@@ -379,8 +413,42 @@ func extractSpecFromExpr(expr ast.Expr, consts map[string]string, specVars map[s
 		}
 	case *ast.CompositeLit:
 		return extractSpecFromCompositeLit(e, consts)
+	case *ast.CallExpr:
+		if sp, ok := extractPartSpecFromCall(e, "", consts); ok {
+			return sp, true
+		}
 	}
 	return Spec{}, false
+}
+
+func extractPartSpecFromCall(call *ast.CallExpr, workflowsAlias string, consts map[string]string) (Spec, bool) {
+	if call == nil || len(call.Args) == 0 {
+		return Spec{}, false
+	}
+	matched := false
+	if sel := callSelector(call.Fun); sel != nil && sel.Sel.Name == "PartSpec" {
+		if workflowsAlias == "" {
+			matched = true
+		} else if isAlias(sel.X, workflowsAlias, "workflows") {
+			matched = true
+		}
+	} else if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "PartSpec" {
+		matched = true
+	}
+	if !matched {
+		return Spec{}, false
+	}
+	id, ok := evalStringExpr(call.Args[0], consts)
+	if !ok {
+		return Spec{}, false
+	}
+	var steps []string
+	for _, arg := range call.Args[1:] {
+		if s, ok := evalStringExpr(arg, consts); ok {
+			steps = append(steps, s)
+		}
+	}
+	return PartSpec(id, steps...), true
 }
 
 func extractSpecFromCompositeLit(lit *ast.CompositeLit, consts map[string]string) (Spec, bool) {
@@ -401,6 +469,14 @@ func extractSpecFromCompositeLit(lit *ast.CompositeLit, consts map[string]string
 		case "ID":
 			if s, ok := evalStringExpr(kv.Value, consts); ok {
 				spec.ID = s
+			}
+		case "PartOf":
+			if s, ok := evalStringExpr(kv.Value, consts); ok {
+				spec.PartOf = s
+			}
+		case "Step":
+			if s, ok := evalStringExpr(kv.Value, consts); ok {
+				spec.Step = s
 			}
 		case "Roles":
 			spec.Roles = evalStringSliceExpr(kv.Value, consts)

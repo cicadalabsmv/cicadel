@@ -126,6 +126,20 @@ func TestValidateSpec(t *testing.T) {
 		t.Fatalf("expected valid internal spec, got errors: %v", errs)
 	}
 
+	part := PartSpec("CHECKOUT-01", "shipping", "address")
+	if part.PartOf != "CHECKOUT-01" || part.Step != "shipping address" || part.ID != "" {
+		t.Fatalf("PartSpec = %+v", part)
+	}
+	if errs := ValidateSpec(part); len(errs) != 0 {
+		t.Fatalf("expected valid part spec without roles/story, got errors: %v", errs)
+	}
+
+	badPart := PartSpec("bad-id", "shipping")
+	partErrs := ValidateSpec(badPart)
+	if len(partErrs) != 1 || partErrs[0].Code != CodeInvalidID || partErrs[0].Field != "part_of" {
+		t.Fatalf("ValidateSpec(badPart) = %+v, want single invalid_id on part_of", partErrs)
+	}
+
 	broken := Spec{
 		ID:      "bad",
 		Roles:   []string{"Admin", "bad!role"},
@@ -147,10 +161,15 @@ func TestValidateSpec(t *testing.T) {
 	}
 
 	// Clone independence
+	valid.Endpoints = []Endpoint{{Method: "POST", Path: "/articles/confirm", Step: "confirm"}}
 	cloned := valid.Clone()
 	cloned.Roles[0] = "mutated"
+	cloned.Endpoints[0].Step = "tampered"
 	if valid.Roles[0] != "admin" {
 		t.Fatal("Clone shared Roles backing array")
+	}
+	if valid.Endpoints[0].Step != "confirm" {
+		t.Fatal("Clone shared Endpoints backing array")
 	}
 	if CloneSpec(nil) != nil {
 		t.Fatal("CloneSpec(nil) != nil")
@@ -198,6 +217,16 @@ func TestParseDocComment(t *testing.T) {
 	intSpec, ok := ParseDocComment(`// cicadel:workflow-internal reason="health check"`)
 	if !ok || !intSpec.Internal || intSpec.InternalReason != "health check" {
 		t.Fatalf("unexpected internal spec: ok=%v spec=%+v", ok, intSpec)
+	}
+
+	partSpec, ok := ParseDocComment(`// cicadel:workflow-part CHECKOUT-01 step="save shipping" route="POST /checkout/shipping" module=checkout`)
+	if !ok || partSpec.PartOf != "CHECKOUT-01" || partSpec.ID != "" || partSpec.Step != "save shipping" || partSpec.Method != "POST" || partSpec.Path != "/checkout/shipping" || partSpec.Module != "checkout" {
+		t.Fatalf("unexpected part spec: ok=%v spec=%+v", ok, partSpec)
+	}
+
+	partKeyed, ok := ParseDocComment(`// cicadel:workflow-part workflow=CHECKOUT-01 "confirm order"`)
+	if !ok || partKeyed.PartOf != "CHECKOUT-01" || partKeyed.Step != "confirm order" {
+		t.Fatalf("unexpected keyed part spec: ok=%v spec=%+v", ok, partKeyed)
 	}
 }
 

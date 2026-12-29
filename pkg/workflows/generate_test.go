@@ -235,3 +235,57 @@ func TestGenerateDeterminismAndFreshness(t *testing.T) {
 		t.Fatal("orphan ghost.md was not removed")
 	}
 }
+
+func TestGenerateRendersMultiViewConnectedEndpoints(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, "apps/checkout/views.go", `package checkout
+
+import (
+	"net/http"
+
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+)
+
+// cicadel:workflow CHECKOUT-01 role=customer cadence=on-demand title="Complete Checkout"
+// As a customer, I want to enter shipping and confirm my order so that my items ship.
+func handleStart(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+// cicadel:workflow-part CHECKOUT-01 step="shipping"
+func handleShipping(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func handleConfirm(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func Routes() []urls.Route {
+	return urls.Include("/checkout", "checkout",
+		urls.Path("GET", "/", "start", handleStart),
+		urls.Path("POST", "/shipping", "shipping", handleShipping),
+		urls.WithWorkflowPart(urls.Path("POST", "/confirm", "confirm", handleConfirm), "CHECKOUT-01", "confirm"),
+	)
+}
+`)
+
+	if _, err := Generate(GenerateOptions{Dir: root}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	docBytes, err := os.ReadFile(filepath.Join(root, "agentdocs", "workflows", "customer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(docBytes)
+	for _, want := range []string{
+		"## CHECKOUT-01: Complete Checkout",
+		"- **Connected Views:**",
+		"`POST /checkout/shipping` (`handleShipping`) — shipping (`apps/checkout/views.go:",
+		"`POST /checkout/confirm` (`handleConfirm`) — confirm (`apps/checkout/views.go:",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("customer.md missing %q:\n%s", want, doc)
+		}
+	}
+}

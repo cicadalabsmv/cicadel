@@ -36,6 +36,7 @@ func TestWorkflowMetadataPreservation(t *testing.T) {
 	}
 	routes = append(routes, Include("/admin", "admin",
 		WithWorkflow(Path("GET", "/articles", "articles", ok), spec),
+		WithWorkflowPart(Path("POST", "/articles/confirm", "articles-confirm", ok), "ADMIN-01", "confirm"),
 	)...)
 	routes = append(routes, Include("/admin", "admin",
 		LoginNotRequiredRoutes(
@@ -63,6 +64,9 @@ func TestWorkflowMetadataPreservation(t *testing.T) {
 	if a := byName["admin:articles"]; a.Workflow == nil || a.Workflow.ID != "ADMIN-01" || !slices.Equal(a.Workflow.Roles, []string{"admin"}) {
 		t.Fatalf("admin:articles workflow = %+v", a.Workflow)
 	}
+	if part := byName["admin:articles-confirm"]; part.Workflow == nil || part.Workflow.PartOf != "ADMIN-01" || part.Workflow.Step != "confirm" || part.Workflow.ID != "" {
+		t.Fatalf("admin:articles-confirm workflow = %+v", part.Workflow)
+	}
 	if p := byName["public"]; !p.LoginNotRequired || p.Workflow == nil || p.Workflow.ID != "PUBLIC-01" {
 		t.Fatalf("public route = %+v", p)
 	}
@@ -70,7 +74,16 @@ func TestWorkflowMetadataPreservation(t *testing.T) {
 		t.Fatalf("admin:status route = %+v", s)
 	}
 
-	// Router.Match must preserve Workflow and defensively clone it.
+	// Router.Match must preserve Workflow and defensively clone it (including PartOf/Step).
+	matchedPart, okPart := router.Match(httptest.NewRequest("POST", "/admin/articles/confirm", nil))
+	if !okPart || matchedPart.Workflow == nil || matchedPart.Workflow.PartOf != "ADMIN-01" || matchedPart.Workflow.Step != "confirm" {
+		t.Fatalf("Match(/admin/articles/confirm) = %+v, %v", matchedPart, okPart)
+	}
+	matchedPart.Workflow.PartOf = "TAMPERED"
+	matchedPart2, _ := router.Match(httptest.NewRequest("POST", "/admin/articles/confirm", nil))
+	if matchedPart2.Workflow.PartOf != "ADMIN-01" {
+		t.Fatalf("Match leaked mutable Workflow part pointer: %+v", matchedPart2.Workflow)
+	}
 	matched, okMatch := router.Match(httptest.NewRequest("GET", "/admin/articles", nil))
 	if !okMatch || matched.Workflow == nil || matched.Workflow.ID != "ADMIN-01" {
 		t.Fatalf("Match(/admin/articles) = %+v, %v", matched, okMatch)

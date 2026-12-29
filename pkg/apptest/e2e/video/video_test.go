@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/image/font/gofont/goregular"
 )
 
 func TestRenderIntroCardAndOverlayBar(t *testing.T) {
@@ -174,6 +180,10 @@ func TestRenderGalleryHTMLAndGenerateGallery(t *testing.T) {
 	for _, want := range []string{
 		"Workflow E2E Review Gallery",
 		`id="reel-video"`,
+		`id="download-mp4"`,
+		`id="speed-controls"`,
+		`data-rate="0.5"`,
+		`data-rate="2"`,
 		`role="tablist"`,
 		"WF-01",
 		"admin.mp4",
@@ -182,6 +192,492 @@ func TestRenderGalleryHTMLAndGenerateGallery(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Errorf("gallery HTML missing %q", want)
 		}
+	}
+}
+
+func TestPointerTimelineEvaluate(t *testing.T) {
+	t.Parallel()
+
+	cx, cy := ComputeBezierControlPoint(100, 100, 500, 300)
+	if math.Abs(cx-300) < 1 && math.Abs(cy-200) < 1 {
+		t.Fatalf("expected curved control point offset from linear midpoint, got (%v, %v)", cx, cy)
+	}
+
+	tl := &PointerTimeline{
+		Segments: []CursorSegment{
+			{
+				StartMS: 100,
+				EndMS:   500,
+				FromX:   100,
+				FromY:   100,
+				CtrlX:   cx,
+				CtrlY:   cy,
+				ToX:     500,
+				ToY:     300,
+				Style:   PointerHand,
+			},
+		},
+		Clicks: []ClickEvent{
+			{
+				AtMS:       520,
+				ReleaseMS:  610,
+				X:          500,
+				Y:          300,
+				DurationMS: 420,
+			},
+		},
+		Highlights: []HighlightEvent{
+			{
+				StartMS: 500,
+				EndMS:   880,
+				Box:     Rect{X: 460, Y: 280, W: 80, H: 40},
+			},
+		},
+	}
+
+	// Before first segment: invisible.
+	if st := tl.Evaluate(50); st.Visible {
+		t.Fatalf("expected cursor invisible before first segment, got %+v", st)
+	}
+
+	// Mid-glide at 300ms (t=0.5 -> u=0.5): should lie on Bezier curve away from linear midpoint.
+	mid := tl.Evaluate(300)
+	if !mid.Visible || mid.Style != PointerHand || mid.Pressed {
+		t.Fatalf("unexpected mid-glide state: %+v", mid)
+	}
+	wantX, wantY := EvalQuadBezier(100, 100, cx, cy, 500, 300, CubicEaseInOut(0.5))
+	if math.Abs(mid.X-wantX) > 0.01 || math.Abs(mid.Y-wantY) > 0.01 {
+		t.Fatalf("mid-glide pos = (%v,%v), want (%v,%v)", mid.X, mid.Y, wantX, wantY)
+	}
+	if mid.Opacity != 1.0 {
+		t.Fatalf("mid-glide opacity = %v, want 1.0", mid.Opacity)
+	}
+
+	// During click press (560ms): Pressed=true, active ripple and active highlight.
+	clickSt := tl.Evaluate(560)
+	if !clickSt.Visible || !clickSt.Pressed {
+		t.Fatalf("expected pressed state at 560ms, got %+v", clickSt)
+	}
+	if math.Abs(clickSt.X-500) > 0.01 || math.Abs(clickSt.Y-300) > 0.01 {
+		t.Fatalf("post-glide pos = (%v,%v), want (500,300)", clickSt.X, clickSt.Y)
+	}
+	if len(clickSt.Ripples) != 1 || clickSt.Ripples[0].Progress <= 0 || clickSt.Ripples[0].Progress >= 1 {
+		t.Fatalf("unexpected ripples at 560ms: %+v", clickSt.Ripples)
+	}
+	if len(clickSt.Highlights) != 1 || clickSt.Highlights[0].Alpha <= 0.5 {
+		t.Fatalf("unexpected highlights at 560ms: %+v", clickSt.Highlights)
+	}
+
+	// After release (700ms): not pressed, ripple still expanding, highlight fading.
+	afterRel := tl.Evaluate(700)
+	if afterRel.Pressed {
+		t.Fatalf("expected Pressed=false after ReleaseMS, got %+v", afterRel)
+	}
+	if len(afterRel.Ripples) != 1 {
+		t.Fatalf("expected active ripple at 700ms, got %+v", afterRel.Ripples)
+	}
+
+	// After ripple & highlight complete (1200ms): cursor remains visible at target, no active effects.
+	done := tl.Evaluate(1200)
+	if !done.Visible || done.Pressed || len(done.Ripples) != 0 || len(done.Highlights) != 0 {
+		t.Fatalf("unexpected settled state at 1200ms: %+v", done)
+	}
+}
+
+func TestCompositePointerFrame(t *testing.T) {
+	t.Parallel()
+
+	countDiffPixels := func(a, b *image.RGBA) int {
+		diff := 0
+		for i := 0; i < len(a.Pix); i += 4 {
+			if a.Pix[i] != b.Pix[i] || a.Pix[i+1] != b.Pix[i+1] || a.Pix[i+2] != b.Pix[i+2] {
+				diff++
+			}
+		}
+		return diff
+	}
+
+	makeBase := func() *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 200, 160))
+		bg := color.RGBA{R: 248, G: 250, B: 252, A: 255}
+		for y := 0; y < 160; y++ {
+			for x := 0; x < 200; x++ {
+				img.SetRGBA(x, y, bg)
+			}
+		}
+		return img
+	}
+
+	accent := RoleAccentColor("admin")
+	base := makeBase()
+
+	for _, style := range []PointerStyle{PointerArrow, PointerHand, PointerText} {
+		normal := makeBase()
+		CompositePointerFrame(normal, CursorState{
+			Visible: true,
+			Opacity: 1.0,
+			X:       80,
+			Y:       70,
+			Style:   style,
+		}, accent)
+		if n := countDiffPixels(base, normal); n < 30 {
+			t.Errorf("style %q drew too few pixels: %d", style, n)
+		}
+
+		pressed := makeBase()
+		CompositePointerFrame(pressed, CursorState{
+			Visible: true,
+			Opacity: 1.0,
+			X:       80,
+			Y:       70,
+			Style:   style,
+			Pressed: true,
+		}, accent)
+		if n := countDiffPixels(normal, pressed); n == 0 {
+			t.Errorf("style %q pressed state did not differ from normal sprite", style)
+		}
+	}
+
+	// Verify ripple + highlight draw additional pixels around the target.
+	cursorOnly := makeBase()
+	CompositePointerFrame(cursorOnly, CursorState{
+		Visible: true,
+		Opacity: 1.0,
+		X:       100,
+		Y:       80,
+		Style:   PointerHand,
+	}, accent)
+
+	withEffects := makeBase()
+	CompositePointerFrame(withEffects, CursorState{
+		Visible: true,
+		Opacity: 1.0,
+		X:       100,
+		Y:       80,
+		Style:   PointerHand,
+		Ripples: []ActiveRipple{{X: 100, Y: 80, Progress: 0.35}},
+		Highlights: []ActiveHighlight{{
+			Box:   Rect{X: 60, Y: 60, W: 80, H: 40},
+			Alpha: 0.9,
+		}},
+	}, accent)
+	if n := countDiffPixels(cursorOnly, withEffects); n < 80 {
+		t.Errorf("expected ripple + highlight to modify >80 pixels beyond cursor, got %d", n)
+	}
+}
+
+func TestComputeDropdownLayout(t *testing.T) {
+	t.Parallel()
+
+	fourOpts := []DropdownOption{
+		{Label: "Low"},
+		{Label: "Medium", Selected: true},
+		{Label: "High"},
+		{Label: "Urgent"},
+	}
+
+	// 1. Default placement below anchor, matching anchor width (>160px).
+	anchor := Rect{X: 300, Y: 200, W: 240, H: 40}
+	lay := ComputeDropdownLayout(1280, 800, anchor, fourOpts, 2)
+	if lay.OpenAbove {
+		t.Fatalf("expected menu to open below anchor, got OpenAbove=true")
+	}
+	if lay.Menu.X != 300 || lay.Menu.W != 240 {
+		t.Fatalf("unexpected menu X/W: %+v", lay.Menu)
+	}
+	if math.Abs(lay.Menu.Y-(anchor.Y+anchor.H+4)) > 0.01 {
+		t.Fatalf("menu Y = %v, want %v", lay.Menu.Y, anchor.Y+anchor.H+4)
+	}
+	if lay.VisibleCount != 4 || len(lay.RowRects) != 4 || lay.TargetRowIndex != 2 {
+		t.Fatalf("unexpected visible rows: count=%d len=%d target=%d", lay.VisibleCount, len(lay.RowRects), lay.TargetRowIndex)
+	}
+	cx, cy := lay.TargetRowCenter()
+	row2 := lay.RowRects[2]
+	if math.Abs(cx-(row2.X+row2.W*0.5)) > 0.01 || math.Abs(cy-(row2.Y+row2.H*0.5)) > 0.01 {
+		t.Fatalf("TargetRowCenter = (%v,%v), want center of %+v", cx, cy, row2)
+	}
+
+	// 2. Flip above when near bottom edge of viewport.
+	bottomAnchor := Rect{X: 200, Y: 720, W: 200, H: 40}
+	layUp := ComputeDropdownLayout(1280, 800, bottomAnchor, fourOpts, 1)
+	if !layUp.OpenAbove {
+		t.Fatalf("expected menu near bottom edge to flip above anchor, got %+v", layUp)
+	}
+	if layUp.Menu.Y+layUp.Menu.H > bottomAnchor.Y-3.9 {
+		t.Fatalf("flipped menu overlaps anchor: menu=%+v anchor=%+v", layUp.Menu, bottomAnchor)
+	}
+
+	// 3. >8 options windowing centered cleanly around targetIdx.
+	manyOpts := make([]DropdownOption, 14)
+	for i := range manyOpts {
+		manyOpts[i] = DropdownOption{Label: "Option " + string(rune('A'+i))}
+	}
+	layMany := ComputeDropdownLayout(1280, 800, anchor, manyOpts, 9)
+	if layMany.VisibleCount != 8 || len(layMany.RowRects) != 8 {
+		t.Fatalf("expected max 8 visible rows, got %d", layMany.VisibleCount)
+	}
+	if layMany.WindowStart+layMany.TargetRowIndex != 9 {
+		t.Fatalf("windowed target mismatch: start=%d row=%d want 9", layMany.WindowStart, layMany.TargetRowIndex)
+	}
+	if layMany.WindowStart <= 0 || layMany.WindowStart+layMany.VisibleCount >= len(manyOpts) {
+		t.Fatalf("expected centered window for targetIdx=9 of 14, got start=%d count=%d", layMany.WindowStart, layMany.VisibleCount)
+	}
+
+	// 4. Narrow anchor enforces min width 160px and clamps within 8px viewport margins.
+	edgeAnchor := Rect{X: 310, Y: 100, W: 100, H: 36}
+	layClamp := ComputeDropdownLayout(390, 844, edgeAnchor, fourOpts, 0)
+	if layClamp.Menu.W < 160 {
+		t.Fatalf("expected min width 160, got %v", layClamp.Menu.W)
+	}
+	if layClamp.Menu.X < 8 || layClamp.Menu.X+layClamp.Menu.W > 390-8+0.01 {
+		t.Fatalf("menu not clamped within viewport 8px margin: %+v", layClamp.Menu)
+	}
+}
+
+func TestPointerTimelineDropdownEvaluate(t *testing.T) {
+	t.Parallel()
+
+	anchor := Rect{X: 300, Y: 200, W: 240, H: 40}
+	opts := []DropdownOption{
+		{Label: "Low"},
+		{Label: "Medium", Selected: true},
+		{Label: "Disabled", Disabled: true},
+		{Label: "High"},
+	}
+	lay := ComputeDropdownLayout(1280, 800, anchor, opts, 3)
+
+	// Glide vertically from row 0 center to row 3 center over [300, 600].
+	r0Y := lay.RowRects[0].Y + lay.RowRects[0].H*0.5
+	r3Y := lay.RowRects[3].Y + lay.RowRects[3].H*0.5
+	midX := lay.Menu.X + lay.Menu.W*0.5
+
+	tl := &PointerTimeline{
+		Segments: []CursorSegment{
+			{
+				StartMS: 300,
+				EndMS:   600,
+				FromX:   midX,
+				FromY:   r0Y,
+				CtrlX:   midX,
+				CtrlY:   (r0Y + r3Y) * 0.5,
+				ToX:     midX,
+				ToY:     r3Y,
+				Style:   PointerHand,
+			},
+		},
+		Dropdowns: []DropdownEvent{
+			{
+				OpenMS:      200,
+				CloseMS:     800,
+				Anchor:      anchor,
+				Options:     opts,
+				TargetIndex: 3,
+				Dark:        false,
+				ViewportW:   1280,
+				ViewportH:   800,
+			},
+		},
+	}
+
+	// JSON round-trip check.
+	encoded, err := json.Marshal(tl)
+	if err != nil {
+		t.Fatalf("marshal PointerTimeline: %v", err)
+	}
+	var decoded PointerTimeline
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal PointerTimeline: %v", err)
+	}
+	if len(decoded.Dropdowns) != 1 || decoded.Dropdowns[0].TargetIndex != 3 || len(decoded.Dropdowns[0].Options) != 4 {
+		t.Fatalf("unexpected decoded dropdowns: %+v", decoded.Dropdowns)
+	}
+
+	// LastEventMS includes the 100ms close fade tail.
+	if got := tl.LastEventMS(); got < 900 {
+		t.Fatalf("LastEventMS = %d, want >= 900", got)
+	}
+
+	// Before open: no active dropdown.
+	if st := tl.Evaluate(150); len(st.Dropdowns) != 0 {
+		t.Fatalf("expected 0 dropdowns before OpenMS, got %+v", st.Dropdowns)
+	}
+
+	// Mid-open fade (265ms -> halfway through 130ms open): 0 < OpenProgress < 1.
+	opening := tl.Evaluate(265)
+	if len(opening.Dropdowns) != 1 || opening.Dropdowns[0].OpenProgress <= 0.1 || opening.Dropdowns[0].OpenProgress >= 0.99 {
+		t.Fatalf("unexpected mid-open dropdown state: %+v", opening.Dropdowns)
+	}
+
+	// At 305ms (cursor on row 0): fully open and HoverIndex == 0.
+	atRow0 := tl.Evaluate(340)
+	if len(atRow0.Dropdowns) != 1 || atRow0.Dropdowns[0].OpenProgress != 1.0 || atRow0.Dropdowns[0].HoverIndex != 0 {
+		t.Fatalf("expected open dropdown hovering row 0 at 340ms, got %+v", atRow0.Dropdowns)
+	}
+
+	// At 620ms (cursor at row 3 target): HoverIndex == 3.
+	atRow3 := tl.Evaluate(620)
+	if len(atRow3.Dropdowns) != 1 || atRow3.Dropdowns[0].HoverIndex != 3 {
+		t.Fatalf("expected HoverIndex=3 at 620ms, got %+v", atRow3.Dropdowns)
+	}
+
+	// Mid-close fade (850ms): Closing=true and OpenProgress fading down.
+	closing := tl.Evaluate(850)
+	if len(closing.Dropdowns) != 1 || !closing.Dropdowns[0].Closing || closing.Dropdowns[0].OpenProgress <= 0.05 || closing.Dropdowns[0].OpenProgress >= 0.9 {
+		t.Fatalf("unexpected closing dropdown state at 850ms: %+v", closing.Dropdowns)
+	}
+
+	// After close fade completes (950ms): gone.
+	if st := tl.Evaluate(950); len(st.Dropdowns) != 0 {
+		t.Fatalf("expected 0 dropdowns after close fade, got %+v", st.Dropdowns)
+	}
+}
+
+func TestCompositePointerFrameDropdownLightDarkAndLayering(t *testing.T) {
+	t.Parallel()
+
+	countDiff := func(a, b *image.RGBA) int {
+		diff := 0
+		for i := 0; i < len(a.Pix); i += 4 {
+			if a.Pix[i] != b.Pix[i] || a.Pix[i+1] != b.Pix[i+1] || a.Pix[i+2] != b.Pix[i+2] {
+				diff++
+			}
+		}
+		return diff
+	}
+
+	makeCanvas := func(bg color.RGBA) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 480, 360))
+		for y := 0; y < 360; y++ {
+			for x := 0; x < 480; x++ {
+				img.SetRGBA(x, y, bg)
+			}
+		}
+		return img
+	}
+
+	anchor := Rect{X: 100, Y: 40, W: 220, H: 38}
+	opts := []DropdownOption{
+		{Label: "Low"},
+		{Label: "Medium", Selected: true},
+		{Label: "High Priority Option With A Very Long Label That Truncates"},
+		{Label: "Disabled", Disabled: true},
+	}
+	lay := ComputeDropdownLayout(480, 360, anchor, opts, 2)
+	tx, ty := lay.TargetRowCenter()
+	accent := RoleAccentColor("admin")
+
+	for _, dark := range []bool{false, true} {
+		bg := color.RGBA{R: 241, G: 245, B: 249, A: 255}
+		if dark {
+			bg = color.RGBA{R: 15, G: 23, B: 42, A: 255}
+		}
+		base := makeCanvas(bg)
+
+		ddOnly := makeCanvas(bg)
+		CompositePointerFrame(ddOnly, CursorState{
+			Dropdowns: []ActiveDropdown{
+				{
+					OpenProgress: 1.0,
+					Anchor:       anchor,
+					Options:      opts,
+					TargetIndex:  2,
+					HoverIndex:   2,
+					Dark:         dark,
+				},
+			},
+		}, accent)
+
+		if n := countDiff(base, ddOnly); n < 4000 {
+			t.Errorf("dark=%v: expected dropdown to draw >4000 pixels, got %d", dark, n)
+		}
+
+		withCursorAndRipple := makeCanvas(bg)
+		CompositePointerFrame(withCursorAndRipple, CursorState{
+			Visible: true,
+			Opacity: 1.0,
+			X:       tx,
+			Y:       ty,
+			Style:   PointerHand,
+			Ripples: []ActiveRipple{{X: tx, Y: ty, Progress: 0.3}},
+			Dropdowns: []ActiveDropdown{
+				{
+					OpenProgress: 1.0,
+					Anchor:       anchor,
+					Options:      opts,
+					TargetIndex:  2,
+					HoverIndex:   2,
+					Dark:         dark,
+				},
+			},
+		}, accent)
+
+		if n := countDiff(ddOnly, withCursorAndRipple); n < 80 {
+			t.Errorf("dark=%v: expected cursor + ripple to composite on top of dropdown (>80 changed pixels), got %d", dark, n)
+		}
+	}
+}
+
+func TestRenderMinimalStepOverlayAndBrowserFrame(t *testing.T) {
+	t.Parallel()
+
+	// Empty caption yields fully transparent image.
+	empty, err := RenderMinimalStepOverlay(640, 400, "admin", "   ")
+	if err != nil {
+		t.Fatalf("RenderMinimalStepOverlay empty: %v", err)
+	}
+	if empty.RGBAAt(320, 370).A != 0 {
+		t.Fatalf("expected transparent image for empty caption")
+	}
+
+	// Non-empty caption draws a floating bottom-center pill while leaving top clear.
+	pill, err := RenderMinimalStepOverlay(1280, 800, "member", "Create project and verify row")
+	if err != nil {
+		t.Fatalf("RenderMinimalStepOverlay: %v", err)
+	}
+	if pill.RGBAAt(640, 20).A != 0 || pill.RGBAAt(20, 760).A != 0 {
+		t.Fatalf("minimal step pill should leave top and outer bottom edges unobstructed")
+	}
+	if pill.RGBAAt(640, 760).A == 0 {
+		t.Fatalf("expected visible bottom-center pill pixels in minimal overlay")
+	}
+
+	// BrowserFrameLayout + RenderBrowserFrame across desktop, tablet, mobile.
+	for _, tc := range []struct {
+		name string
+		w, h int
+	}{
+		{"desktop", 1280, 800},
+		{"tablet", 768, 1024},
+		{"mobile", 390, 844},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cw, ch, vpX, vpY, vpW, vpH := BrowserFrameLayout(tc.w, tc.h)
+			if cw%2 != 0 || ch%2 != 0 || vpW%2 != 0 || vpH%2 != 0 {
+				t.Fatalf("expected even dimensions, got canvas=%dx%d vp=%dx%d", cw, ch, vpW, vpH)
+			}
+			frame, err := RenderBrowserFrame(cw, ch, vpX, vpY, vpW, vpH, "admin", "WF-01 · Showcase Demo")
+			if err != nil {
+				t.Fatalf("RenderBrowserFrame: %v", err)
+			}
+			encoded, err := EncodePNG(frame)
+			if err != nil {
+				t.Fatalf("EncodePNG frame: %v", err)
+			}
+			if _, err := png.Decode(bytes.NewReader(encoded)); err != nil {
+				t.Fatalf("decode frame PNG: %v", err)
+			}
+
+			fg, err := RenderBrowserFrameForeground(frame, vpX, vpY, vpW, vpH)
+			if err != nil {
+				t.Fatalf("RenderBrowserFrameForeground: %v", err)
+			}
+			if fg.RGBAAt(vpX+vpW/2, vpY+vpH/2).A != 0 {
+				t.Fatalf("expected transparent viewport interior in browser frame foreground mask")
+			}
+			if fg.RGBAAt(vpX, vpY+vpH-1).A == 0 || fg.RGBAAt(vpX+vpW-1, vpY+vpH-1).A == 0 {
+				t.Fatalf("expected opaque rounded corner mask pixels at bottom viewport corners")
+			}
+		})
 	}
 }
 
@@ -347,5 +843,765 @@ func TestComposeEndToEndWithFFmpeg(t *testing.T) {
 	}
 	if !strings.Contains(string(galleryBytes), "Create Project") || !strings.Contains(string(galleryBytes), "lifecycle-chains") {
 		t.Errorf("generated gallery missing expected reel/chapter metadata")
+	}
+}
+
+func TestComposePresentationModesWithFFmpeg(t *testing.T) {
+	ffmpegPath, ffprobePath, err := FindFFmpeg()
+	if err != nil {
+		t.Skipf("skipping ffmpeg presentation modes test: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	makeSourceClipsDir := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		videoPath := filepath.Join(dir, "admin__wf01__1.mp4")
+		if err := runFFmpeg(ctx, ffmpegPath,
+			"-y",
+			"-f", "lavfi",
+			"-i", "color=c=#334155:s=640x400:d=1.1:r=24",
+			"-c:v", "libx264",
+			"-preset", "veryfast",
+			"-pix_fmt", "yuv420p",
+			videoPath,
+		); err != nil {
+			t.Fatalf("create synthetic clip: %v", err)
+		}
+		meta := ClipMeta{
+			Role:          "admin",
+			WorkflowID:    "WF-01",
+			Title:         "Showcase Flow",
+			Story:         "As an admin, I want showcase reels so demos look clean.",
+			Viewport:      "desktop",
+			Width:         640,
+			Height:        400,
+			FPS:           24,
+			Profile:       "showcase",
+			CursorEnabled: true,
+			VideoFile:     "admin__wf01__1.mp4",
+			DurationMS:    1100,
+			Steps: []StepCaption{
+				{OffsetMS: 120, Caption: "Open workspace"},
+				{OffsetMS: 600, Caption: "Confirm changes"},
+			},
+			RecordedAt: time.Now().UTC(),
+		}
+		b, _ := json.Marshal(meta)
+		if err := os.WriteFile(filepath.Join(dir, "admin__wf01__1.meta.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	cases := []struct {
+		name      string
+		opts      ComposeOptions
+		wantIntro bool
+	}{
+		{
+			name: "minimal_with_browser_frame",
+			opts: ComposeOptions{
+				Profile:      "showcase",
+				Overlay:      "minimal",
+				BrowserFrame: true,
+			},
+			wantIntro: false,
+		},
+		{
+			name: "clean_no_overlays",
+			opts: ComposeOptions{
+				Profile: "review",
+				Overlay: "clean",
+			},
+			wantIntro: false,
+		},
+		{
+			name: "review_no_intro",
+			opts: ComposeOptions{
+				Profile: "review",
+				Overlay: "review",
+				NoIntro: true,
+			},
+			wantIntro: false,
+		},
+		{
+			name: "light_minimal_branded",
+			opts: ComposeOptions{
+				Profile:      "showcase",
+				Overlay:      "minimal",
+				BrowserFrame: true,
+				Theme: Theme{
+					Preset:      ThemePresetLight,
+					FrameStyle:  FrameStyleMinimal,
+					Accent:      "#0ea5e9",
+					BrandName:   "Launchpad",
+					BrandURL:    "app.launchpad.dev",
+					CursorScale: 1.25,
+				},
+			},
+			wantIntro: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clipsDir := makeSourceClipsDir(t)
+			outDir := t.TempDir()
+			opts := tc.opts
+			opts.ClipsDir = clipsDir
+			opts.OutDir = outDir
+			opts.FFmpegPath = ffmpegPath
+			opts.FFprobePath = ffprobePath
+			opts.FPS = 15
+
+			manifest, err := Compose(ctx, opts)
+			if err != nil {
+				t.Fatalf("Compose(%s): %v", tc.name, err)
+			}
+			if len(manifest.Reels) != 1 || len(manifest.Reels[0].Chapters) != 1 {
+				t.Fatalf("unexpected manifest for %s: %+v", tc.name, manifest)
+			}
+			ch := manifest.Reels[0].Chapters[0]
+			if !tc.wantIntro && ch.IntroMS != 0 {
+				t.Errorf("%s: IntroMS = %d, want 0", tc.name, ch.IntroMS)
+			}
+
+			mp4 := filepath.Join(outDir, manifest.Reels[0].VideoPath)
+			info, err := ProbeStreamInfo(ctx, ffprobePath, mp4)
+			if err != nil {
+				t.Fatalf("ProbeStreamInfo %s: %v", tc.name, err)
+			}
+			if info.Codec != "h264" || info.PixFmt != "yuv420p" {
+				t.Errorf("%s stream = %s/%s, want h264/yuv420p", tc.name, info.Codec, info.PixFmt)
+			}
+			if len(info.Chapters) != 1 {
+				t.Errorf("%s embedded chapters = %d, want 1", tc.name, len(info.Chapters))
+			}
+		})
+	}
+}
+
+func TestTrueTypeFontsAndCustomFontErrors(t *testing.T) {
+	t.Parallel()
+
+	// Proportional font check: narrow glyphs must measure strictly narrower than wide glyphs.
+	face := mustGetFace("", fontRoleRegular, 18)
+	if wI, wW := face.measurePx("iiii"), face.measurePx("WWWW"); wI >= wW {
+		t.Fatalf("expected proportional font width (iiii=%d < WWWW=%d)", wI, wW)
+	}
+
+	// Wrap and truncate checks.
+	lines := face.wrap("One two three four five six seven eight nine ten", 120)
+	if len(lines) < 2 {
+		t.Fatalf("expected wrapped lines, got %v", lines)
+	}
+	trunc := face.truncate("A very long workflow caption that definitely needs truncation", 100)
+	if !strings.HasSuffix(trunc, "\u2026") {
+		t.Fatalf("expected ellipsis suffix on truncated text, got %q", trunc)
+	}
+	if face.measurePx(trunc) > 102 {
+		t.Fatalf("truncated text %q width %d exceeds max 100", trunc, face.measurePx(trunc))
+	}
+
+	// Empty font path is valid.
+	if err := ValidateFontPath(""); err != nil {
+		t.Fatalf("ValidateFontPath empty: %v", err)
+	}
+
+	// Missing font path returns actionable error.
+	missingPath := filepath.Join(t.TempDir(), "does-not-exist.ttf")
+	if err := ValidateFontPath(missingPath); err == nil {
+		t.Fatal("expected error for missing font path")
+	}
+	if _, err := RenderIntroCardWithTheme(640, 400, "admin", "WF-01", "Title", "Story", Theme{FontPath: missingPath}); err == nil {
+		t.Fatal("expected RenderIntroCardWithTheme to fail on missing custom font")
+	}
+
+	// Corrupt font file returns parse error.
+	badFont := filepath.Join(t.TempDir(), "corrupt.ttf")
+	if err := os.WriteFile(badFont, []byte("not a font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateFontPath(badFont); err == nil {
+		t.Fatal("expected error for corrupt font file")
+	}
+
+	// Valid custom TTF loads and renders cleanly across overlays.
+	validFont := filepath.Join(t.TempDir(), "custom.ttf")
+	if err := os.WriteFile(validFont, goregular.TTF, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateFontPath(validFont); err != nil {
+		t.Fatalf("ValidateFontPath valid TTF: %v", err)
+	}
+	theme := Theme{
+		Preset:    ThemePresetLight,
+		BrandName: "Acme Studio",
+		FontPath:  validFont,
+	}
+	if _, err := RenderIntroCardWithTheme(800, 500, "admin", "WF-01", "Custom Font Intro", "As an admin, I want custom brand typography so videos match our design system.", theme); err != nil {
+		t.Fatalf("RenderIntroCardWithTheme custom font: %v", err)
+	}
+	if _, err := RenderOverlayBarWithTheme(800, 500, "admin", "WF-01", "Custom Font", "Step caption", theme); err != nil {
+		t.Fatalf("RenderOverlayBarWithTheme custom font: %v", err)
+	}
+	if _, err := RenderMinimalStepOverlayWithTheme(800, 500, "admin", "Floating step caption", theme); err != nil {
+		t.Fatalf("RenderMinimalStepOverlayWithTheme custom font: %v", err)
+	}
+}
+
+func TestThemePresetsHexParsingFileLoadingAndMerge(t *testing.T) {
+	t.Parallel()
+
+	// All 5 presets resolve cleanly with expected light/dark modes.
+	presets := []struct {
+		name string
+		dark bool
+	}{
+		{ThemePresetSlate, true},
+		{ThemePresetLight, false},
+		{ThemePresetMidnight, true},
+		{ThemePresetSunset, true},
+		{ThemePresetEmerald, true},
+	}
+	for _, tc := range presets {
+		got, err := ParseThemePreset(tc.name)
+		if err != nil || got != tc.name {
+			t.Fatalf("ParseThemePreset(%q) = (%q, %v)", tc.name, got, err)
+		}
+		rt := ResolveTheme(Theme{Preset: tc.name}, "admin")
+		if rt.Dark != tc.dark {
+			t.Errorf("preset %q Dark = %v, want %v", tc.name, rt.Dark, tc.dark)
+		}
+		if _, err := RenderIntroCardWithTheme(640, 400, "admin", "WF-01", "Preset "+tc.name, "As an admin, I want themed intro cards so demos match our brand.", Theme{Preset: tc.name}); err != nil {
+			t.Fatalf("RenderIntroCardWithTheme(%s): %v", tc.name, err)
+		}
+	}
+	if _, err := ParseThemePreset("neon"); err == nil {
+		t.Fatal("expected invalid preset error")
+	}
+
+	// Hex color and backdrop parsing.
+	c, err := ParseHexColor("#0ea5e9")
+	if err != nil || c != (color.RGBA{R: 14, G: 165, B: 233, A: 255}) {
+		t.Fatalf("ParseHexColor(#0ea5e9) = (%+v, %v)", c, err)
+	}
+	if c2, err := ParseHexColor("0EA5E9"); err != nil || c2 != c {
+		t.Fatalf("ParseHexColor(0EA5E9) = (%+v, %v)", c2, err)
+	}
+	for _, bad := range []string{"", "#fff", "#12345", "zzzzzz", "#1234567"} {
+		if _, err := ParseHexColor(bad); err == nil {
+			t.Errorf("ParseHexColor(%q) expected error", bad)
+		}
+	}
+	sHex, eHex, err := ParseBackdropColors("#112233,#445566")
+	if err != nil || sHex != "#112233" || eHex != "#445566" {
+		t.Fatalf("ParseBackdropColors pair = (%q, %q, %v)", sHex, eHex, err)
+	}
+	sHex, eHex, err = ParseBackdropColors("#abcdef")
+	if err != nil || sHex != "#abcdef" || eHex != "#abcdef" {
+		t.Fatalf("ParseBackdropColors single = (%q, %q, %v)", sHex, eHex, err)
+	}
+	if _, _, err := ParseBackdropColors("#111111,#222222,#333333"); err == nil {
+		t.Fatal("expected error for 3 backdrop colors")
+	}
+
+	// LoadThemeFile with relative font_path resolution and MergeTheme CLI override.
+	dir := t.TempDir()
+	fontPath := filepath.Join(dir, "brand.ttf")
+	if err := os.WriteFile(fontPath, goregular.TTF, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	themePath := filepath.Join(dir, "theme.json")
+	themeJSON := `{
+		"preset": "sunset",
+		"accent": "#0ea5e9",
+		"backdrop_start": "#101828",
+		"backdrop_end": "#1d2939",
+		"frame_style": "browser",
+		"brand_name": "Launchpad",
+		"brand_url": "app.launchpad.dev",
+		"hide_footer": true,
+		"font_path": "brand.ttf",
+		"cursor_scale": 1.35
+	}`
+	if err := os.WriteFile(themePath, []byte(themeJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadThemeFile(themePath)
+	if err != nil {
+		t.Fatalf("LoadThemeFile: %v", err)
+	}
+	if loaded.Preset != "sunset" || loaded.FrameStyle != "browser" || loaded.BrandName != "Launchpad" || loaded.BrandURL != "app.launchpad.dev" || !loaded.HideFooter || loaded.CursorScale != 1.35 {
+		t.Fatalf("unexpected loaded theme: %+v", loaded)
+	}
+	if loaded.FontPath != fontPath {
+		t.Fatalf("expected relative font_path resolved to %q, got %q", fontPath, loaded.FontPath)
+	}
+
+	merged := MergeTheme(loaded, Theme{Preset: ThemePresetLight, Accent: "#10b981", CursorScale: 1.5})
+	if merged.Preset != ThemePresetLight || merged.Accent != "#10b981" || merged.CursorScale != 1.5 || merged.BrandName != "Launchpad" || !merged.HideFooter {
+		t.Fatalf("unexpected merged theme: %+v", merged)
+	}
+
+	// HideFooter omits footer drawing compared to BrandName footer.
+	withFooter, err := RenderIntroCardWithTheme(800, 500, "admin", "WF-01", "Footer Check", "Story text.", Theme{BrandName: "Launchpad"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noFooter, err := RenderIntroCardWithTheme(800, 500, "admin", "WF-01", "Footer Check", "Story text.", Theme{BrandName: "Launchpad", HideFooter: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffBottom := 0
+	for y := 440; y < 500; y++ {
+		for x := 0; x < 800; x++ {
+			if withFooter.RGBAAt(x, y) != noFooter.RGBAAt(x, y) {
+				diffBottom++
+			}
+		}
+	}
+	if diffBottom < 50 {
+		t.Fatalf("expected HideFooter=true to omit footer pixels (bottom diff=%d)", diffBottom)
+	}
+
+	// Invalid theme file errors.
+	badThemePath := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(badThemePath, []byte(`{"cursor_scale": 4.0}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadThemeFile(badThemePath); err == nil {
+		t.Fatal("expected error for out-of-range cursor_scale in theme file")
+	}
+}
+
+func TestFrameStylesAndMinimalLayout(t *testing.T) {
+	t.Parallel()
+
+	if _, err := ParseFrameStyle("windows95"); err == nil {
+		t.Fatal("expected error for invalid frame style")
+	}
+
+	// Minimal frame style has zero top title bar: symmetric vertical centering.
+	cw, ch, vpX, vpY, vpW, vpH := BrowserFrameLayoutWithTheme(1280, 800, Theme{FrameStyle: FrameStyleMinimal})
+	if cw%2 != 0 || ch%2 != 0 || vpW%2 != 0 || vpH%2 != 0 {
+		t.Fatalf("minimal layout dimensions must be even: canvas=%dx%d vp=%dx%d", cw, ch, vpW, vpH)
+	}
+	if math.Abs(float64(vpX)-float64(cw-vpW)/2.0) > 1.0 || math.Abs(float64(vpY)-float64(ch-vpH)/2.0) > 1.0 {
+		t.Fatalf("expected symmetric padding in minimal frame (no title bar), got canvas=%dx%d vp=(%d,%d %dx%d)", cw, ch, vpX, vpY, vpW, vpH)
+	}
+
+	// Compare against macOS/browser frame which reserves top title bar space.
+	_, chM, _, vpYM, _, vpHM := BrowserFrameLayoutWithTheme(1280, 800, Theme{FrameStyle: FrameStyleMacOS})
+	if vpYM <= (chM-vpHM)/2+10 {
+		t.Fatalf("expected macos frame to reserve title bar above viewport: ch=%d vpY=%d vpH=%d", chM, vpYM, vpHM)
+	}
+
+	for _, style := range []string{FrameStyleMacOS, FrameStyleMinimal, FrameStyleBrowser} {
+		for _, preset := range []string{ThemePresetSlate, ThemePresetLight} {
+			theme := Theme{
+				Preset:     preset,
+				FrameStyle: style,
+				Accent:     "#0ea5e9",
+				BrandURL:   "app.launchpad.dev",
+			}
+			cw, ch, vx, vy, vw, vh := BrowserFrameLayoutWithTheme(960, 600, theme)
+			bg, err := RenderBrowserFrameWithTheme(cw, ch, vx, vy, vw, vh, "admin", "WF-01", theme)
+			if err != nil {
+				t.Fatalf("RenderBrowserFrameWithTheme(%s/%s): %v", style, preset, err)
+			}
+			fg, err := RenderBrowserFrameForegroundWithTheme(bg, vx, vy, vw, vh, theme)
+			if err != nil {
+				t.Fatalf("RenderBrowserFrameForegroundWithTheme(%s/%s): %v", style, preset, err)
+			}
+			if fg.RGBAAt(vx+vw/2, vy+vh/2).A != 0 {
+				t.Errorf("%s/%s: viewport interior must remain transparent in foreground mask", style, preset)
+			}
+			if fg.RGBAAt(vx, vy+vh-1).A == 0 || fg.RGBAAt(vx+vw-1, vy+vh-1).A == 0 {
+				t.Errorf("%s/%s: bottom rounded corners must be masked", style, preset)
+			}
+			if style == FrameStyleMinimal {
+				if fg.RGBAAt(vx, vy).A == 0 || fg.RGBAAt(vx+vw-1, vy).A == 0 {
+					t.Errorf("%s/%s: top rounded corners must be masked in minimal frame style", style, preset)
+				}
+			}
+			assertPremultipliedRGBA(t, style+"/"+preset+"/fg", fg)
+
+			pill, err := RenderMinimalStepOverlayWithTheme(960, 600, "admin", "Open the New Task form", theme)
+			if err != nil {
+				t.Fatalf("RenderMinimalStepOverlayWithTheme(%s/%s): %v", style, preset, err)
+			}
+			assertPremultipliedRGBA(t, style+"/"+preset+"/minimal_pill", pill)
+
+			bar, err := RenderOverlayBarWithTheme(960, 600, "admin", "WF-01", "Task Board", "Step", theme)
+			if err != nil {
+				t.Fatalf("RenderOverlayBarWithTheme(%s/%s): %v", style, preset, err)
+			}
+			assertPremultipliedRGBA(t, style+"/"+preset+"/overlay_bar", bar)
+		}
+	}
+}
+
+func assertPremultipliedRGBA(t *testing.T, label string, img *image.RGBA) {
+	t.Helper()
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R > c.A || c.G > c.A || c.B > c.A {
+				t.Fatalf("%s pixel (%d,%d) violates premultiplied RGBA invariant: %+v", label, x, y, c)
+			}
+		}
+	}
+}
+
+func TestCursorScaleAndDropdownFontSize(t *testing.T) {
+	t.Parallel()
+
+	countNonBg := func(img *image.RGBA, bg color.RGBA) int {
+		n := 0
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				if img.RGBAAt(x, y) != bg {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	bg := color.RGBA{R: 248, G: 250, B: 252, A: 255}
+	makeImg := func() *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 200, 200))
+		for y := 0; y < 200; y++ {
+			for x := 0; x < 200; x++ {
+				img.SetRGBA(x, y, bg)
+			}
+		}
+		return img
+	}
+
+	// Larger CursorScale yields strictly larger cursor pixel area for every pointer style.
+	for _, style := range []PointerStyle{PointerArrow, PointerHand, PointerText} {
+		prev := 0
+		for _, sc := range []float64{0.5, 1.0, 1.5, 2.0} {
+			img := makeImg()
+			CompositePointerFrameWithOptions(img, CursorState{
+				Visible: true,
+				Opacity: 1.0,
+				X:       90,
+				Y:       90,
+				Style:   style,
+			}, PointerCompositeOptions{
+				Accent:      RoleAccentColor("admin"),
+				CursorScale: sc,
+			})
+			cnt := countNonBg(img, bg)
+			if cnt <= prev {
+				t.Errorf("style %q scale %.1f pixel count %d did not increase over previous %d", style, sc, cnt, prev)
+			}
+			prev = cnt
+		}
+	}
+
+	// DropdownEvent FontSize clamping & proportional rendering at 12px vs 20px.
+	if got := clampDropdownFontSize(0); got != 14 {
+		t.Fatalf("clampDropdownFontSize(0) = %v, want 14", got)
+	}
+	if got := clampDropdownFontSize(8); got != 11 {
+		t.Fatalf("clampDropdownFontSize(8) = %v, want 11", got)
+	}
+	if got := clampDropdownFontSize(30); got != 22 {
+		t.Fatalf("clampDropdownFontSize(30) = %v, want 22", got)
+	}
+
+	tl := &PointerTimeline{
+		Dropdowns: []DropdownEvent{{
+			OpenMS:      0,
+			CloseMS:     500,
+			Anchor:      Rect{X: 40, Y: 20, W: 220, H: 36},
+			Options:     []DropdownOption{{Label: "Low"}, {Label: "High", Selected: true}},
+			TargetIndex: 1,
+			FontSize:    18,
+			ViewportW:   400,
+			ViewportH:   300,
+		}},
+	}
+	raw, err := json.Marshal(tl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded PointerTimeline
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded.Dropdowns) != 1 || decoded.Dropdowns[0].FontSize != 18 {
+		t.Fatalf("FontSize did not round-trip: %+v", decoded.Dropdowns)
+	}
+	st := decoded.Evaluate(200)
+	if len(st.Dropdowns) != 1 || st.Dropdowns[0].FontSize != 18 {
+		t.Fatalf("ActiveDropdown.FontSize = %+v, want 18", st.Dropdowns)
+	}
+
+	renderDD := func(sz float64) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 360, 240))
+		CompositePointerFrameWithOptions(img, CursorState{
+			Dropdowns: []ActiveDropdown{{
+				OpenProgress: 1.0,
+				Anchor:       Rect{X: 40, Y: 20, W: 220, H: 36},
+				Options:      []DropdownOption{{Label: "Standard Priority"}, {Label: "Urgent Escalation", Selected: true}},
+				TargetIndex:  1,
+				HoverIndex:   1,
+				FontSize:     sz,
+			}},
+		}, PointerCompositeOptions{Accent: color.RGBA{R: 14, G: 165, B: 233, A: 255}})
+		return img
+	}
+	smallDD := renderDD(12)
+	largeDD := renderDD(20)
+	diff := 0
+	for i := 0; i < len(smallDD.Pix); i += 4 {
+		if smallDD.Pix[i] != largeDD.Pix[i] || smallDD.Pix[i+1] != largeDD.Pix[i+1] || smallDD.Pix[i+2] != largeDD.Pix[i+2] {
+			diff++
+		}
+	}
+	if diff < 200 {
+		t.Fatalf("expected 12px vs 20px dropdown text to differ significantly (>200px), got %d", diff)
+	}
+}
+
+func TestPhoneFramesResolveAndRender(t *testing.T) {
+	t.Parallel()
+
+	// ParseFrameStyle recognizes auto, iphone, pixel.
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"", FrameStyleAuto},
+		{"auto", FrameStyleAuto},
+		{"AUTO", FrameStyleAuto},
+		{"iphone", FrameStyleIPhone},
+		{"PIXEL", FrameStylePixel},
+		{"macos", FrameStyleMacOS},
+		{"minimal", FrameStyleMinimal},
+		{"browser", FrameStyleBrowser},
+	} {
+		got, err := ParseFrameStyle(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseFrameStyle(%q) = (%q, %v), want (%q, nil)", tc.in, got, err, tc.want)
+		}
+	}
+
+	// ResolveFrameStyle auto-selection matrix and explicit overrides.
+	for _, tc := range []struct {
+		style string
+		vp    string
+		w, h  int
+		want  string
+	}{
+		{"", "desktop", 1280, 800, FrameStyleMacOS},
+		{"auto", "tablet", 768, 1024, FrameStyleMacOS},
+		{"auto", "iphone", 393, 852, FrameStyleIPhone},
+		{"auto", "mobile", 390, 844, FrameStyleIPhone},
+		{"", "pixel", 412, 915, FrameStylePixel},
+		{"auto", "400x800", 400, 800, FrameStyleIPhone},
+		{"auto", "800x400", 800, 400, FrameStyleMacOS},
+		{FrameStylePixel, "iphone", 393, 852, FrameStylePixel},
+		{FrameStyleIPhone, "pixel", 412, 915, FrameStyleIPhone},
+		{FrameStyleMinimal, "iphone", 393, 852, FrameStyleMinimal},
+		{FrameStyleMacOS, "iphone", 393, 852, FrameStyleMacOS},
+	} {
+		if got := ResolveFrameStyle(tc.style, tc.vp, tc.w, tc.h); got != tc.want {
+			t.Errorf("ResolveFrameStyle(%q, %q, %d, %d) = %q, want %q", tc.style, tc.vp, tc.w, tc.h, got, tc.want)
+		}
+	}
+
+	// Layout, rendering, and premultiplied RGBA invariants for iPhone and Pixel across dark & light presets.
+	cases := []struct {
+		name      string
+		style     string
+		targetW   int
+		targetH   int
+		wantVPW   int
+		wantVPH   int
+		wantStatH int
+	}{
+		{"iphone", FrameStyleIPhone, 393, 852, 394, 852, 44},
+		{"pixel", FrameStylePixel, 412, 915, 412, 916, 36},
+	}
+	for _, tc := range cases {
+		for _, preset := range []string{ThemePresetSlate, ThemePresetLight} {
+			t.Run(tc.name+"_"+preset, func(t *testing.T) {
+				theme := Theme{
+					Preset:     preset,
+					FrameStyle: tc.style,
+					Accent:     "#6366f1",
+					BrandName:  "Launchpad",
+					BrandURL:   "app.launchpad.dev",
+				}
+				cw, ch, vpX, vpY, vpW, vpH := BrowserFrameLayoutWithTheme(tc.targetW, tc.targetH, theme)
+				if cw%2 != 0 || ch%2 != 0 || vpW%2 != 0 || vpH%2 != 0 {
+					t.Fatalf("dimensions must be even: canvas=%dx%d vp=%dx%d", cw, ch, vpW, vpH)
+				}
+				if vpW != tc.wantVPW || vpH != tc.wantVPH {
+					t.Fatalf("expected 1:1 native viewport %dx%d, got %dx%d", tc.wantVPW, tc.wantVPH, vpW, vpH)
+				}
+				if cw <= vpW+100 || ch <= vpH+140 {
+					t.Fatalf("expected expanded studio canvas around hardware bezel, got canvas=%dx%d for vp=%dx%d", cw, ch, vpW, vpH)
+				}
+				if vpY < 56+3+11+tc.wantStatH {
+					t.Fatalf("vpY=%d does not leave room for padTop + bezel + statusBarH(%d)", vpY, tc.wantStatH)
+				}
+
+				bg, err := RenderBrowserFrameWithTheme(cw, ch, vpX, vpY, vpW, vpH, "public", "Launchpad", theme)
+				if err != nil {
+					t.Fatalf("RenderBrowserFrameWithTheme: %v", err)
+				}
+				assertPremultipliedRGBA(t, tc.name+"/"+preset+"/bg", bg)
+
+				// Status bar above viewport should include dark Dynamic Island / punch-hole cutout near center.
+				cutoutY := vpY - tc.wantStatH/2
+				cutoutPix := bg.RGBAAt(vpX+vpW/2, cutoutY)
+				if cutoutPix.R > 40 || cutoutPix.G > 40 || cutoutPix.B > 70 {
+					t.Errorf("%s/%s: expected dark camera/Dynamic Island cutout at (%d,%d), got %+v", tc.name, preset, vpX+vpW/2, cutoutY, cutoutPix)
+				}
+
+				// Foreground corner mask preserves transparent interior & masks rounded bottom OLED corners.
+				fg, err := RenderBrowserFrameForegroundWithTheme(bg, vpX, vpY, vpW, vpH, theme)
+				if err != nil {
+					t.Fatalf("RenderBrowserFrameForegroundWithTheme: %v", err)
+				}
+				assertPremultipliedRGBA(t, tc.name+"/"+preset+"/fg", fg)
+				if fg.RGBAAt(vpX+vpW/2, vpY+vpH/2).A != 0 {
+					t.Errorf("%s/%s: expected transparent viewport center in foreground mask", tc.name, preset)
+				}
+				if fg.RGBAAt(vpX, vpY+vpH-1).A == 0 || fg.RGBAAt(vpX+vpW-1, vpY+vpH-1).A == 0 {
+					t.Errorf("%s/%s: expected rounded OLED corner mask at bottom viewport corners", tc.name, preset)
+				}
+
+				// Minimal floating step pill renders cleanly in the bottom canvas margin below the phone.
+				pill, err := RenderMinimalStepOverlayWithTheme(cw, ch, "public", "Mark task complete via confirmation dialog", theme)
+				if err != nil {
+					t.Fatalf("RenderMinimalStepOverlayWithTheme: %v", err)
+				}
+				assertPremultipliedRGBA(t, tc.name+"/"+preset+"/pill", pill)
+				if pill.RGBAAt(cw/2, vpY+vpH/2).A != 0 {
+					t.Errorf("%s/%s: minimal step pill should leave phone screen unobstructed", tc.name, preset)
+				}
+				if pill.RGBAAt(cw/2, ch-40).A == 0 {
+					t.Errorf("%s/%s: expected visible floating step pill in bottom canvas margin", tc.name, preset)
+				}
+			})
+		}
+	}
+}
+
+func TestComposeAutoPhoneAndDesktopFramesWithFFmpeg(t *testing.T) {
+	ffmpegPath, ffprobePath, err := FindFFmpeg()
+	if err != nil {
+		t.Skipf("skipping ffmpeg multi-viewport compose test: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	clipsDir := t.TempDir()
+	outDir := t.TempDir()
+
+	makeClip := func(base, vp string, w, h int) {
+		t.Helper()
+		videoName := base + ".mp4"
+		videoPath := filepath.Join(clipsDir, videoName)
+		if err := runFFmpeg(ctx, ffmpegPath,
+			"-y",
+			"-f", "lavfi",
+			"-i", fmt.Sprintf("color=c=#f8fafc:s=%dx%d:d=0.9:r=15", makeEven(w), makeEven(h)),
+			"-c:v", "libx264",
+			"-preset", "veryfast",
+			"-pix_fmt", "yuv420p",
+			videoPath,
+		); err != nil {
+			t.Fatalf("create synthetic clip %s: %v", base, err)
+		}
+		meta := ClipMeta{
+			Role:       "public",
+			WorkflowID: "WF-01",
+			Title:      "Task Board",
+			Story:      "As a visitor, I want to use the task board on any device.",
+			Viewport:   vp,
+			Width:      makeEven(w),
+			Height:     makeEven(h),
+			FPS:        15,
+			Profile:    "showcase",
+			VideoFile:  videoName,
+			DurationMS: 900,
+			Steps: []StepCaption{
+				{OffsetMS: 100, Caption: "Open the task board"},
+			},
+			RecordedAt: time.Now().UTC(),
+		}
+		b, _ := json.Marshal(meta)
+		if err := os.WriteFile(filepath.Join(clipsDir, base+".meta.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	makeClip("public__wf01__desktop", "desktop", 640, 400)
+	makeClip("public__wf01__iphone", "iphone", 393, 852)
+	makeClip("public__wf01__pixel", "pixel", 412, 915)
+
+	manifest, err := Compose(ctx, ComposeOptions{
+		ClipsDir:     clipsDir,
+		OutDir:       outDir,
+		FFmpegPath:   ffmpegPath,
+		FFprobePath:  ffprobePath,
+		Profile:      "showcase",
+		Overlay:      "minimal",
+		BrowserFrame: true,
+		FPS:          15,
+		Theme: Theme{
+			BrandName: "Launchpad",
+			BrandURL:  "app.launchpad.dev",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compose multi-viewport: %v", err)
+	}
+	if len(manifest.Reels) != 3 {
+		t.Fatalf("got %d reels, want 3: %+v", len(manifest.Reels), manifest.Reels)
+	}
+
+	wantDims := map[string][2]int{}
+	dw, dh, _, _, _, _ := BrowserFrameLayoutWithTheme(640, 400, Theme{FrameStyle: FrameStyleMacOS})
+	iw, ih, _, _, _, _ := BrowserFrameLayoutWithTheme(394, 852, Theme{FrameStyle: FrameStyleIPhone})
+	pw, ph, _, _, _, _ := BrowserFrameLayoutWithTheme(412, 916, Theme{FrameStyle: FrameStylePixel})
+	wantDims["desktop"] = [2]int{dw, dh}
+	wantDims["iphone"] = [2]int{iw, ih}
+	wantDims["pixel"] = [2]int{pw, ph}
+
+	for _, reel := range manifest.Reels {
+		want, ok := wantDims[reel.Viewport]
+		if !ok {
+			t.Fatalf("unexpected viewport reel %q", reel.Viewport)
+		}
+		if reel.Width != want[0] || reel.Height != want[1] {
+			t.Errorf("reel %s manifest dims = %dx%d, want %dx%d", reel.Viewport, reel.Width, reel.Height, want[0], want[1])
+		}
+		mp4 := filepath.Join(outDir, reel.VideoPath)
+		info, err := ProbeStreamInfo(ctx, ffprobePath, mp4)
+		if err != nil {
+			t.Fatalf("ProbeStreamInfo(%s): %v", reel.VideoPath, err)
+		}
+		if info.Width != want[0] || info.Height != want[1] {
+			t.Errorf("reel %s ffprobe dims = %dx%d, want %dx%d", reel.Viewport, info.Width, info.Height, want[0], want[1])
+		}
+		if info.Codec != "h264" || info.PixFmt != "yuv420p" {
+			t.Errorf("reel %s stream = %s/%s, want h264/yuv420p", reel.Viewport, info.Codec, info.PixFmt)
+		}
 	}
 }

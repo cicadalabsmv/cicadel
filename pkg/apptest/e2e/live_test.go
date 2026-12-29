@@ -3,11 +3,13 @@ package e2e_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"image/png"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -415,6 +417,47 @@ func TestLiveChromeMultiRoleAndVideoPipeline(t *testing.T) {
 			t.Fatalf("mobile Admin Settings heading failed: %v", err)
 		}
 	})
+
+	// 6b. Inspect the raw admin clip metadata and verify animated frames differ over time.
+	metaMatches, err := filepath.Glob(filepath.Join(clipsDir, "admin__*.meta.json"))
+	if err != nil || len(metaMatches) == 0 {
+		t.Fatalf("expected admin clip metadata in %s (err=%v)", clipsDir, err)
+	}
+	rawMetaBytes, err := os.ReadFile(metaMatches[0])
+	if err != nil {
+		t.Fatalf("read admin clip meta: %v", err)
+	}
+	var adminClipMeta video.ClipMeta
+	if err := json.Unmarshal(rawMetaBytes, &adminClipMeta); err != nil {
+		t.Fatalf("unmarshal admin clip meta: %v", err)
+	}
+	wantProfile := string(suite.Options().Video.Profile)
+	wantFPS := suite.Options().Video.FPS
+	wantCursor := suite.Options().Video.CursorEnabled()
+	if adminClipMeta.CursorEnabled != wantCursor || adminClipMeta.Profile != wantProfile || adminClipMeta.FPS != wantFPS {
+		t.Fatalf("unexpected admin clip metadata: profile=%q cursor=%v fps=%d (want profile=%q cursor=%v fps=%d)",
+			adminClipMeta.Profile, adminClipMeta.CursorEnabled, adminClipMeta.FPS,
+			wantProfile, wantCursor, wantFPS)
+	}
+	adminRawMP4 := filepath.Join(clipsDir, adminClipMeta.VideoFile)
+	frameA := filepath.Join(t.TempDir(), "a.png")
+	frameB := filepath.Join(t.TempDir(), "b.png")
+	ctxExtract, cancelExtract := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelExtract()
+	if err := exec.CommandContext(ctxExtract, status.FFmpegPath, "-y", "-ss", "0.25", "-i", adminRawMP4, "-frames:v", "1", frameA).Run(); err != nil {
+		t.Fatalf("extract frameA from admin clip: %v", err)
+	}
+	if err := exec.CommandContext(ctxExtract, status.FFmpegPath, "-y", "-ss", "1.50", "-i", adminRawMP4, "-frames:v", "1", frameB).Run(); err != nil {
+		t.Fatalf("extract frameB from admin clip: %v", err)
+	}
+	bytesA, errA := os.ReadFile(frameA)
+	bytesB, errB := os.ReadFile(frameB)
+	if errA != nil || errB != nil || len(bytesA) == 0 || len(bytesB) == 0 {
+		t.Fatalf("failed reading extracted frames: errA=%v errB=%v", errA, errB)
+	}
+	if bytes.Equal(bytesA, bytesB) {
+		t.Fatal("expected recorded admin clip frames at 0.25s and 1.50s to differ (animated cursor/interactions)")
+	}
 
 	// 7. Compose recorded clips into per-role chaptered MP4 reels, posters, manifest.json & gallery HTML!
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

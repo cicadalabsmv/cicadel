@@ -19,6 +19,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e/video"
 	"github.com/cicadalabsmv/cicadel/pkg/management"
 	"github.com/cicadalabsmv/cicadel/pkg/workflows"
+	"golang.org/x/image/font/gofont/goregular"
 )
 
 func writeCLIFile(t *testing.T, path, content string) {
@@ -75,6 +76,9 @@ func TestWorkflowsCLIGenerateAndCheck(t *testing.T) {
 		{"generate", "extra"},
 		{"check", "--unknown"},
 		{"check", "extra"},
+		{"backfill", "--unknown"},
+		{"backfill", "extra"},
+		{"backfill", "--limit", "-1"},
 	} {
 		var buf bytes.Buffer
 		err := runWorkflows(args, &buf)
@@ -152,6 +156,61 @@ func TestWorkflowsCLIGenerateAndCheck(t *testing.T) {
 	if err := runWorkflows([]string{"check", "--dir", dir, "--out", customOut}, &customCheck); err != nil {
 		t.Fatalf("check --out: %v\n%s", err, customCheck.String())
 	}
+
+	// 6. Backfill CLI: text, --json, --module, and --limit on a repo with unconnected views.
+	bfDir := t.TempDir()
+	writeCLIFile(t, filepath.Join(bfDir, "go.mod"), "module example.com/wfbf\n\ngo 1.26.12\n")
+	writeCLIFile(t, filepath.Join(bfDir, "apps", "orders", "views.go"), `package orders
+
+import "net/http"
+
+func HandleA(w http.ResponseWriter, r *http.Request) { w.Header().Set("Cache-Control", "no-store") }
+func HandleB(w http.ResponseWriter, r *http.Request) { w.Header().Set("Cache-Control", "no-store") }
+`)
+	writeCLIFile(t, filepath.Join(bfDir, "apps", "orders", "urls.go"), `package orders
+
+import "github.com/cicadalabsmv/cicadel/pkg/urls"
+
+func URLs() []urls.Route {
+	return []urls.Route{
+		urls.Path("GET", "/orders/a", "orders:a", HandleA),
+		urls.Path("GET", "/orders/b", "orders:b", HandleB),
+	}
+}
+`)
+	writeCLIFile(t, filepath.Join(bfDir, "apps", "billing", "views.go"), `package billing
+
+import (
+	"net/http"
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+)
+
+func HandleC(w http.ResponseWriter, r *http.Request) { w.Header().Set("Cache-Control", "no-store") }
+
+func URLs() []urls.Route {
+	return []urls.Route{urls.Path("GET", "/billing/c", "billing:c", HandleC)}
+}
+`)
+
+	var bfText bytes.Buffer
+	if err := runWorkflows([]string{"backfill", "--dir", bfDir}, &bfText); err != nil {
+		t.Fatalf("workflows backfill text: %v", err)
+	}
+	if !strings.Contains(bfText.String(), "workflows backfill: phase=connect_views") || !strings.Contains(bfText.String(), "HandleA") {
+		t.Fatalf("unexpected backfill text output:\n%s", bfText.String())
+	}
+
+	var bfJSON bytes.Buffer
+	if err := runWorkflows([]string{"backfill", "--dir", bfDir, "--module", "orders", "--limit", "1", "--json"}, &bfJSON); err != nil {
+		t.Fatalf("workflows backfill --json: %v", err)
+	}
+	var bfRep workflows.BackfillReport
+	if err := json.Unmarshal(bfJSON.Bytes(), &bfRep); err != nil {
+		t.Fatalf("decode backfill JSON: %v\n%s", err, bfJSON.String())
+	}
+	if bfRep.Progress.UnconnectedViews != 3 || bfRep.ModuleFilter != "orders" || bfRep.Limit != 1 || len(bfRep.Modules) != 1 || len(bfRep.Modules[0].Views) != 1 {
+		t.Fatalf("unexpected backfill JSON report: %+v", bfRep)
+	}
 }
 
 func TestE2ECLIBadUsageAndInstall(t *testing.T) {
@@ -167,7 +226,24 @@ func TestE2ECLIBadUsageAndInstall(t *testing.T) {
 		{"record", "--unknown"},
 		{"record", "positional"},
 		{"record", "--viewport", "nonsense"},
+		{"record", "--viewport", "iphone,,desktop"},
+		{"record", "--viewport", "iphone,nonsense"},
 		{"record", "--timeout", "bad"},
+		{"record", "--profile", "invalid"},
+		{"record", "--overlay", "invalid"},
+		{"record", "--slow-mo", "not-a-dur"},
+		{"record", "--slow-mo", "9s"},
+		{"record", "--fps", "0"},
+		{"record", "--fps", "61"},
+		{"record", "--theme", "invalid"},
+		{"record", "--accent", "nothex"},
+		{"record", "--bg", "nothex"},
+		{"record", "--bg", "#111111,#222222,#333333"},
+		{"record", "--frame-style", "invalid"},
+		{"record", "--cursor-scale", "0.2"},
+		{"record", "--cursor-scale", "2.5"},
+		{"record", "--theme-file", filepath.Join(t.TempDir(), "missing-theme.json")},
+		{"record", "--font", filepath.Join(t.TempDir(), "missing-font.ttf")},
 		{"gallery", "--unknown"},
 		{"gallery", "extra"},
 		{"gallery", "--serve", "--addr", "0.0.0.0:4173"},
@@ -416,6 +492,201 @@ func TestRecordEnv(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "e2e record: 1 reel(s), 1 chapter(s)") || !strings.Contains(out.String(), "admin-tablet.mp4") {
 		t.Fatalf("unexpected record text output:\n%s", out.String())
+	}
+
+	// 4. Verify new presentation/pacing flags propagate to both test env and video.ComposeOptions.
+	writeCLIFile(t, filepath.Join(dir, "record_opts_test.go"), `package e2erecordcli
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestRecordPresentationEnv(t *testing.T) {
+	checks := map[string]string{
+		"CICADEL_E2E_VIDEO":   "1",
+		"CICADEL_E2E_PROFILE": "showcase",
+		"CICADEL_E2E_OVERLAY": "clean",
+		"CICADEL_E2E_CURSOR":  "0",
+		"CICADEL_E2E_SLOW_MO": "120ms",
+		"CICADEL_E2E_FPS":     "30",
+		"CICADEL_E2E_FRAME":   "1",
+	}
+	for k, want := range checks {
+		if got := os.Getenv(k); got != want {
+			t.Fatalf("%s = %q, want %q", k, got, want)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("CICADEL_E2E_OUT_DIR"), "marker.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+`)
+	out.Reset()
+	errOut.Reset()
+	err = runE2E(t.Context(), []string{
+		"record",
+		"--dir", dir,
+		"--profile", "demo",
+		"--overlay", "clean",
+		"--cursor=false",
+		"--slow-mo", "120ms",
+		"--fps", "30",
+		"--frame",
+		"--no-intro",
+		"--out", videosOut,
+		"--pkg", ".",
+		"--run", "TestRecordPresentationEnv",
+	}, &out, &errOut)
+	if err != nil {
+		t.Fatalf("e2e record presentation flags failed: %v\nstderr=%s", err, errOut.String())
+	}
+	if capturedOpts.Profile != "showcase" || capturedOpts.Overlay != "clean" || capturedOpts.FPS != 30 || !capturedOpts.BrowserFrame || !capturedOpts.NoIntro {
+		t.Fatalf("unexpected ComposeOptions from presentation flags: %+v", capturedOpts)
+	}
+
+	// 5. Verify theme file + CLI branding/theme overrides propagate to test env and ComposeOptions,
+	//    and --frame-style implicitly enables BrowserFrame.
+	customFont := filepath.Join(dir, "brand.ttf")
+	if err := os.WriteFile(customFont, goregular.TTF, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	themeFilePath := filepath.Join(dir, "theme.json")
+	writeCLIFile(t, themeFilePath, `{
+		"preset": "midnight",
+		"accent": "#6366f1",
+		"brand_name": "FromFile",
+		"hide_footer": true
+	}`)
+	writeCLIFile(t, filepath.Join(dir, "record_theme_test.go"), `package e2erecordcli
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestRecordThemeEnv(t *testing.T) {
+	checks := map[string]string{
+		"CICADEL_E2E_VIDEO":        "1",
+		"CICADEL_E2E_FRAME":        "1",
+		"CICADEL_E2E_FRAME_STYLE":  "minimal",
+		"CICADEL_E2E_THEME":        "light",
+		"CICADEL_E2E_ACCENT":       "#0ea5e9",
+		"CICADEL_E2E_BG":           "#f1f5f9,#e2e8f0",
+		"CICADEL_E2E_BRAND":        "Launchpad",
+		"CICADEL_E2E_BRAND_URL":    "app.launchpad.dev",
+		"CICADEL_E2E_CURSOR_SCALE": "1.25",
+	}
+	for k, want := range checks {
+		if got := os.Getenv(k); got != want {
+			t.Fatalf("%s = %q, want %q", k, got, want)
+		}
+	}
+	if os.Getenv("CICADEL_E2E_THEME_FILE") == "" || os.Getenv("CICADEL_E2E_FONT") == "" {
+		t.Fatalf("expected theme file and font env vars set")
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("CICADEL_E2E_OUT_DIR"), "marker.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+`)
+	out.Reset()
+	errOut.Reset()
+	err = runE2E(t.Context(), []string{
+		"record",
+		"--dir", dir,
+		"--profile", "showcase",
+		"--theme-file", themeFilePath,
+		"--theme", "light",
+		"--accent", "#0ea5e9",
+		"--bg", "#f1f5f9,#e2e8f0",
+		"--frame-style", "minimal",
+		"--brand", "Launchpad",
+		"--brand-url", "app.launchpad.dev",
+		"--font", customFont,
+		"--cursor-scale", "1.25",
+		"--out", videosOut,
+		"--pkg", ".",
+		"--run", "TestRecordThemeEnv",
+	}, &out, &errOut)
+	if err != nil {
+		t.Fatalf("e2e record theme flags failed: %v\nstderr=%s", err, errOut.String())
+	}
+	if !capturedOpts.BrowserFrame {
+		t.Fatal("expected --frame-style minimal to implicitly enable BrowserFrame")
+	}
+	th := capturedOpts.Theme
+	if th.Preset != video.ThemePresetLight || th.Accent != "#0ea5e9" || th.BackdropStart != "#f1f5f9" || th.BackdropEnd != "#e2e8f0" || th.FrameStyle != video.FrameStyleMinimal || th.BrandName != "Launchpad" || th.BrandURL != "app.launchpad.dev" || !th.HideFooter || th.FontPath != customFont || th.CursorScale != 1.25 {
+		t.Fatalf("unexpected ComposeOptions.Theme: %+v", th)
+	}
+
+	// 6. Verify multi-viewport recording runs once per viewport into the shared clipsDir
+	//    and invokes e2eComposeVideo once with empty/auto FrameStyle when --frame is set.
+	writeCLIFile(t, filepath.Join(dir, "record_multi_vp_test.go"), `package e2erecordcli
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestRecordMultiViewportEnv(t *testing.T) {
+	vp := os.Getenv("CICADEL_E2E_VIEWPORT")
+	if vp == "" {
+		t.Fatal("CICADEL_E2E_VIEWPORT not set")
+	}
+	if fs := os.Getenv("CICADEL_E2E_FRAME_STYLE"); fs != "" {
+		t.Fatalf("expected empty CICADEL_E2E_FRAME_STYLE for auto framing, got %q", fs)
+	}
+	outDir := os.Getenv("CICADEL_E2E_OUT_DIR")
+	if err := os.WriteFile(filepath.Join(outDir, "vp-"+vp+".txt"), []byte(vp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+`)
+	composeCalls := 0
+	var seenVPs []string
+	e2eComposeVideo = func(_ context.Context, opts video.ComposeOptions) (video.Manifest, error) {
+		composeCalls++
+		capturedOpts = opts
+		for _, vp := range []string{"iphone", "pixel", "desktop"} {
+			if _, statErr := os.Stat(filepath.Join(opts.ClipsDir, "vp-"+vp+".txt")); statErr == nil {
+				seenVPs = append(seenVPs, vp)
+			}
+		}
+		return video.Manifest{
+			Reels: []video.RoleReel{
+				{Role: "public", Viewport: "desktop", VideoPath: "public.mp4", DurationMS: 1000},
+				{Role: "public", Viewport: "iphone", VideoPath: "public-iphone.mp4", DurationMS: 1000},
+				{Role: "public", Viewport: "pixel", VideoPath: "public-pixel.mp4", DurationMS: 1000},
+			},
+		}, nil
+	}
+	out.Reset()
+	errOut.Reset()
+	err = runE2E(t.Context(), []string{
+		"record",
+		"--dir", dir,
+		"--viewport", "iphone,pixel,desktop,iphone",
+		"--profile", "showcase",
+		"--frame",
+		"--out", videosOut,
+		"--pkg", ".",
+		"--run", "TestRecordMultiViewportEnv",
+	}, &out, &errOut)
+	if err != nil {
+		t.Fatalf("e2e record multi-viewport failed: %v\nstderr=%s", err, errOut.String())
+	}
+	if composeCalls != 1 {
+		t.Fatalf("expected e2eComposeVideo to be called once, got %d", composeCalls)
+	}
+	if !slices.Equal(seenVPs, []string{"iphone", "pixel", "desktop"}) {
+		t.Fatalf("expected clips recorded for iphone, pixel, desktop; got %v", seenVPs)
+	}
+	if !capturedOpts.BrowserFrame || capturedOpts.Theme.FrameStyle != "" {
+		t.Fatalf("expected BrowserFrame=true and empty/auto FrameStyle, got frame=%v style=%q", capturedOpts.BrowserFrame, capturedOpts.Theme.FrameStyle)
 	}
 }
 

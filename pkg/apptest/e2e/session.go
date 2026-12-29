@@ -20,11 +20,12 @@ type Page struct {
 	recorder *clipRecorder
 	viewport Viewport
 	timeout  time.Duration
+	pointer  pointerState
 
-	mu         sync.Mutex
-	closed     bool
-	tornDown   bool
-	ownsCtx    bool
+	mu       sync.Mutex
+	closed   bool
+	tornDown bool
+	ownsCtx  bool
 }
 
 // LoginAs opens (or reuses per role) an isolated browser context, logs in as
@@ -309,6 +310,9 @@ func (p *Page) GotoErr(pathOrURL string) error {
 	}
 	if rec := p.getRecorder(); rec != nil {
 		rec.MarkNavigated()
+		if d := p.activePacing().NavSettle; d > 0 {
+			time.Sleep(d)
+		}
 	}
 	return nil
 }
@@ -320,6 +324,11 @@ func (p *Page) Reload() *Page {
 	defer cancel()
 	if err := p.browser.Reload(ctx); err != nil {
 		p.suite.t.Fatalf("e2e: Reload: %v", err)
+	}
+	if p.isRecording() {
+		if d := p.activePacing().NavSettle; d > 0 {
+			time.Sleep(d)
+		}
 	}
 	return p
 }
@@ -404,6 +413,9 @@ func (p *Page) Step(caption string) {
 	p.suite.t.Logf("[e2e:%s] %s", p.role, caption)
 	if rec := p.getRecorder(); rec != nil {
 		rec.RecordStep(caption)
+		if d := p.activePacing().StepDelay; d > 0 {
+			time.Sleep(d)
+		}
 	}
 }
 

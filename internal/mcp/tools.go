@@ -609,17 +609,19 @@ func (s *Server) callWorkflows(_ context.Context, rawArgs json.RawMessage) (Call
 	}
 
 	payload := struct {
-		OK       bool                   `json:"ok"`
-		Strict   bool                   `json:"strict"`
-		Summary  workflows.CheckSummary `json:"summary"`
-		Findings []workflows.Finding    `json:"findings"`
-		Catalog  *workflows.Catalog     `json:"catalog,omitempty"`
-		Videos   *workflowVideosSummary `json:"videos,omitempty"`
+		OK       bool                       `json:"ok"`
+		Strict   bool                       `json:"strict"`
+		Summary  workflows.CheckSummary     `json:"summary"`
+		Findings []workflows.Finding        `json:"findings"`
+		Backfill *workflows.BackfillSummary `json:"backfill,omitempty"`
+		Catalog  *workflows.Catalog         `json:"catalog,omitempty"`
+		Videos   *workflowVideosSummary     `json:"videos,omitempty"`
 	}{
 		OK:       report.OK,
 		Strict:   report.Strict,
 		Summary:  report.Summary,
 		Findings: report.Findings,
+		Backfill: report.Backfill,
 		Catalog:  report.Catalog,
 		Videos:   videosSummary,
 	}

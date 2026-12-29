@@ -31,25 +31,60 @@ var (
 // Spec describes a user-facing workflow requirement attached to a route,
 // resource, action, or HTTP handler.
 type Spec struct {
-	ID                 string    `json:"id,omitempty"`
-	Roles              []string  `json:"roles,omitempty"`
-	Title              string    `json:"title,omitempty"`
-	Story              string    `json:"story,omitempty"`
-	Cadence            string    `json:"cadence,omitempty"`
-	Module             string    `json:"module,omitempty"`
-	Method             string    `json:"method,omitempty"`
-	Path               string    `json:"path,omitempty"`
-	RouteName          string    `json:"route_name,omitempty"`
-	Symbol             string    `json:"symbol,omitempty"`
-	AuthSummary        string    `json:"auth_summary,omitempty"`
-	NegativeBoundaries []string  `json:"negative_boundaries,omitempty"`
-	Handoffs           []Handoff `json:"handoffs,omitempty"`
-	Internal           bool      `json:"internal,omitempty"`
-	InternalReason     string    `json:"internal_reason,omitempty"`
-	File               string    `json:"file,omitempty"`
-	Line               int       `json:"line,omitempty"`
-	E2ECoverage        string    `json:"e2e_coverage,omitempty"`
-	E2ETests           []E2ELink `json:"e2e_tests,omitempty"`
+	ID                 string     `json:"id,omitempty"`
+	PartOf             string     `json:"part_of,omitempty"`
+	Step               string     `json:"step,omitempty"`
+	Roles              []string   `json:"roles,omitempty"`
+	Title              string     `json:"title,omitempty"`
+	Story              string     `json:"story,omitempty"`
+	Cadence            string     `json:"cadence,omitempty"`
+	Module             string     `json:"module,omitempty"`
+	Method             string     `json:"method,omitempty"`
+	Path               string     `json:"path,omitempty"`
+	RouteName          string     `json:"route_name,omitempty"`
+	Symbol             string     `json:"symbol,omitempty"`
+	AuthSummary        string     `json:"auth_summary,omitempty"`
+	NegativeBoundaries []string   `json:"negative_boundaries,omitempty"`
+	Handoffs           []Handoff  `json:"handoffs,omitempty"`
+	Endpoints          []Endpoint `json:"endpoints,omitempty"`
+	Internal           bool       `json:"internal,omitempty"`
+	InternalReason     string     `json:"internal_reason,omitempty"`
+	File               string     `json:"file,omitempty"`
+	Line               int        `json:"line,omitempty"`
+	E2ECoverage        string     `json:"e2e_coverage,omitempty"`
+	E2ETests           []E2ELink  `json:"e2e_tests,omitempty"`
+}
+
+// Endpoint records a connected route or handler participating in a multi-view
+// workflow (declared via cicadel:workflow-part or urls.WithWorkflowPart).
+type Endpoint struct {
+	Method      string `json:"method,omitempty"`
+	Path        string `json:"path,omitempty"`
+	RouteName   string `json:"route_name,omitempty"`
+	Symbol      string `json:"symbol,omitempty"`
+	File        string `json:"file,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	HandlerFile string `json:"handler_file,omitempty"`
+	HandlerLine int    `json:"handler_line,omitempty"`
+	Step        string `json:"step,omitempty"`
+}
+
+// PartSpec builds a workflow part specification that links a route or handler
+// to an existing workflow identified by workflowID, with an optional step label.
+func PartSpec(workflowID string, step ...string) Spec {
+	s := Spec{
+		PartOf: strings.TrimSpace(workflowID),
+	}
+	var parts []string
+	for _, p := range step {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) > 0 {
+		s.Step = strings.Join(parts, " ")
+	}
+	return s
 }
 
 // Clone returns a deep copy of s so callers cannot share mutable slices.
@@ -58,6 +93,7 @@ func (s Spec) Clone() Spec {
 	out.Roles = slices.Clone(s.Roles)
 	out.NegativeBoundaries = slices.Clone(s.NegativeBoundaries)
 	out.Handoffs = slices.Clone(s.Handoffs)
+	out.Endpoints = slices.Clone(s.Endpoints)
 	out.E2ETests = slices.Clone(s.E2ETests)
 	return out
 }
@@ -174,6 +210,13 @@ func ValidateSpec(spec Spec) []ValidationError {
 				Message: fmt.Sprintf("workflow ID %q must match ^[A-Z][A-Z0-9_]*-[0-9]{2,}$", spec.ID),
 			})
 		}
+		if spec.PartOf != "" && !ValidWorkflowID(spec.PartOf) {
+			errs = append(errs, ValidationError{
+				Code:    CodeInvalidID,
+				Field:   "part_of",
+				Message: fmt.Sprintf("workflow part target ID %q must match ^[A-Z][A-Z0-9_]*-[0-9]{2,}$", spec.PartOf),
+			})
+		}
 		for _, role := range spec.Roles {
 			if !ValidRole(role) {
 				errs = append(errs, ValidationError{
@@ -195,6 +238,24 @@ func ValidateSpec(spec Spec) []ValidationError {
 				Code:    CodeInvalidCadence,
 				Field:   "cadence",
 				Message: fmt.Sprintf("cadence %q must be one of daily, weekly, monthly, setup, self-service, on-demand", spec.Cadence),
+			})
+		}
+		return errs
+	}
+
+	if spec.PartOf != "" {
+		if !ValidWorkflowID(spec.PartOf) {
+			errs = append(errs, ValidationError{
+				Code:    CodeInvalidID,
+				Field:   "part_of",
+				Message: fmt.Sprintf("workflow part target ID %q must match ^[A-Z][A-Z0-9_]*-[0-9]{2,}$", spec.PartOf),
+			})
+		}
+		if spec.ID != "" && !ValidWorkflowID(spec.ID) {
+			errs = append(errs, ValidationError{
+				Code:    CodeInvalidID,
+				Field:   "id",
+				Message: fmt.Sprintf("workflow ID %q must match ^[A-Z][A-Z0-9_]*-[0-9]{2,}$", spec.ID),
 			})
 		}
 		return errs

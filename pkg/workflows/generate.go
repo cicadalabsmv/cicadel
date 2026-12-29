@@ -337,6 +337,12 @@ func renderRoleMarkdown(role string, specs []Spec) []byte {
 				fmt.Fprintf(&b, "- **Source:** `%s`\n", loc)
 			}
 		}
+		if len(w.Endpoints) > 0 {
+			b.WriteString("- **Connected Views:**\n")
+			for _, ep := range w.Endpoints {
+				fmt.Fprintf(&b, "  - %s\n", formatEndpointMarkdown(ep))
+			}
+		}
 		if w.Module != "" {
 			fmt.Fprintf(&b, "- **Module:** `%s`\n", w.Module)
 		}
@@ -680,6 +686,36 @@ func formatRouteDetail(w Spec) string {
 		return fmt.Sprintf("`%s`", w.Path)
 	}
 	return "unspecified"
+}
+
+func formatEndpointMarkdown(ep Endpoint) string {
+	var parts []string
+	if ep.Method != "" && ep.Path != "" {
+		parts = append(parts, fmt.Sprintf("`%s %s`", ep.Method, ep.Path))
+	} else if ep.Path != "" {
+		parts = append(parts, fmt.Sprintf("`%s`", ep.Path))
+	}
+	if ep.Symbol != "" {
+		if len(parts) > 0 {
+			parts = append(parts, fmt.Sprintf("(`%s`)", ep.Symbol))
+		} else {
+			parts = append(parts, fmt.Sprintf("`%s`", ep.Symbol))
+		}
+	}
+	if ep.Step != "" {
+		parts = append(parts, "— "+ep.Step)
+	}
+	loc := formatSourceLoc(ep.File, ep.Line)
+	if loc == "" {
+		loc = formatSourceLoc(ep.HandlerFile, ep.HandlerLine)
+	}
+	if loc != "" {
+		parts = append(parts, fmt.Sprintf("(`%s`)", loc))
+	}
+	if len(parts) == 0 {
+		return "connected view"
+	}
+	return strings.Join(parts, " ")
 }
 
 func formatSourceLoc(file string, line int) string {

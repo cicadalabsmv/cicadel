@@ -22,6 +22,7 @@ const (
 	CodeInvalidRole        = "workflow:invalid_role"
 	CodeInvalidCadence     = "workflow:invalid_cadence"
 	CodeUnknownE2EID       = "workflow:unknown_e2e_id"
+	CodeUnknownPartTarget  = "workflow:unknown_part_target"
 	CodeDocsStale          = "workflow:docs_stale"
 	CodeMissingSpec        = "workflow:missing_spec"
 	CodeUncoveredE2E       = "workflow:uncovered_e2e"
@@ -56,6 +57,7 @@ type Finding struct {
 // CheckSummary aggregates catalog and diagnostic counts for a CheckReport.
 type CheckSummary struct {
 	Workflows       int `json:"workflows"`
+	Parts           int `json:"parts,omitempty"`
 	Internal        int `json:"internal"`
 	Roles           int `json:"roles"`
 	CoverageFull    int `json:"coverage_full"`
@@ -65,13 +67,26 @@ type CheckSummary struct {
 	Warnings        int `json:"warnings"`
 }
 
+// BackfillSummary provides a concise progress snapshot and pointer to the
+// guided backfill command when unconnected views, missing docs, or uncovered
+// workflows remain.
+type BackfillSummary struct {
+	UnconnectedViews   int    `json:"unconnected_views"`
+	UncoveredWorkflows int    `json:"uncovered_workflows"`
+	ConnectedViews     int    `json:"connected_views"`
+	TotalViews         int    `json:"total_views"`
+	NextStep           string `json:"next_step,omitempty"`
+	Command            string `json:"command"`
+}
+
 // CheckReport is the structured result of running the workflow quality gate.
 type CheckReport struct {
-	OK       bool         `json:"ok"`
-	Strict   bool         `json:"strict"`
-	Summary  CheckSummary `json:"summary"`
-	Findings []Finding    `json:"findings"`
-	Catalog  *Catalog     `json:"catalog,omitempty"`
+	OK       bool             `json:"ok"`
+	Strict   bool             `json:"strict"`
+	Summary  CheckSummary     `json:"summary"`
+	Findings []Finding        `json:"findings"`
+	Backfill *BackfillSummary `json:"backfill,omitempty"`
+	Catalog  *Catalog         `json:"catalog,omitempty"`
 }
 
 // Check scans opts.Dir, validates all discovered workflow specs, checks for
@@ -101,6 +116,7 @@ func Check(opts CheckOptions) (CheckReport, error) {
 
 	// 1. Spec validation & duplicate ID detection.
 	seenIDs := make(map[string]string, len(cat.Workflows))
+	workflowIDs := make(map[string]bool, len(cat.Workflows))
 	knownIDs := make(map[string]bool, len(cat.Workflows)+len(cat.Internal))
 
 	for _, w := range cat.Workflows {
@@ -116,6 +132,7 @@ func Check(opts CheckOptions) (CheckReport, error) {
 			})
 		}
 		if w.ID != "" {
+			workflowIDs[w.ID] = true
 			knownIDs[w.ID] = true
 			if firstLoc, dup := seenIDs[w.ID]; dup {
 				findings = append(findings, Finding{
@@ -125,7 +142,7 @@ func Check(opts CheckOptions) (CheckReport, error) {
 					Line:       w.Line,
 					WorkflowID: w.ID,
 					Message:    fmt.Sprintf("duplicate workflow ID %q (first declared at %s)", w.ID, firstLoc),
-					FixHint:    "Assign a unique workflow ID matching ^[A-Z][A-Z0-9_]*-[0-9]{2,}$ to each workflow.",
+					FixHint:    "Assign a unique workflow ID matching ^[A-Z][A-Z0-9_]*-[0-9]{2,}$ to each workflow, or link additional views with // cicadel:workflow-part <ID> / urls.WithWorkflowPart.",
 				})
 			} else {
 				seenIDs[w.ID] = formatSourceLoc(w.File, w.Line)
@@ -140,6 +157,32 @@ func Check(opts CheckOptions) (CheckReport, error) {
 				WorkflowID: w.ID,
 				Message:    fmt.Sprintf("workflow %q has %s E2E coverage", w.ID, firstNonEmpty(w.E2ECoverage, CoverageNone)),
 				FixHint:    fmt.Sprintf("Add a browser E2E test calling e2e.Workflow(..., e2e.WorkflowMeta{ID: %q}) or annotate with // cicadel:e2e %s.", w.ID, w.ID),
+			})
+		}
+	}
+
+	// Validate workflow parts and verify each part references a declared workflow ID.
+	for _, p := range cat.Parts {
+		for _, verr := range ValidateSpec(p) {
+			findings = append(findings, Finding{
+				Code:       verr.Code,
+				Severity:   SeverityError,
+				File:       p.File,
+				Line:       p.Line,
+				WorkflowID: p.PartOf,
+				Message:    verr.Message,
+				FixHint:    fixHintForCode(verr.Code),
+			})
+		}
+		if p.PartOf != "" && ValidWorkflowID(p.PartOf) && !workflowIDs[p.PartOf] {
+			findings = append(findings, Finding{
+				Code:       CodeUnknownPartTarget,
+				Severity:   SeverityError,
+				File:       p.File,
+				Line:       p.Line,
+				WorkflowID: p.PartOf,
+				Message:    fmt.Sprintf("workflow part %s references unknown workflow ID %q", formatPartTarget(p), p.PartOf),
+				FixHint:    fmt.Sprintf("Declare workflow %q with // cicadel:workflow or urls.WithWorkflow, or update cicadel:workflow-part / urls.WithWorkflowPart to reference an existing workflow ID.", p.PartOf),
 			})
 		}
 	}
@@ -181,8 +224,8 @@ func Check(opts CheckOptions) (CheckReport, error) {
 			Severity: warnOrErr,
 			File:     u.File,
 			Line:     u.Line,
-			Message:  fmt.Sprintf("%s %s %s has no workflow spec or internal opt-out", u.Kind, u.Method, u.Path),
-			FixHint:  "Attach a // cicadel:workflow comment, urls.WithWorkflow(...), ResourceConfig.Workflow, or mark as internal with urls.InternalRoute / // cicadel:workflow-internal.",
+			Message:  formatMissingSpecMessage(u),
+			FixHint:  "Declare a new workflow (// cicadel:workflow <ID>, urls.WithWorkflow, or ResourceConfig.Workflow), connect this view to an existing multi-view workflow (// cicadel:workflow-part <ID> or urls.WithWorkflowPart), or opt out as internal (// cicadel:workflow-internal or urls.InternalRoute).",
 		})
 	}
 
@@ -269,17 +312,52 @@ func Check(opts CheckOptions) (CheckReport, error) {
 	full, partial, none := countCoverage(cat.Workflows)
 	summary := CheckSummary{
 		Workflows:       len(cat.Workflows),
+		Parts:           len(cat.Parts),
 		Internal:        len(cat.Internal),
 		Roles:           len(cat.Roles),
 		CoverageFull:    full,
 		CoveragePartial: partial,
 		CoverageNone:    none,
 	}
+	docsNeedAction := false
 	for _, f := range findings {
 		if f.Severity == SeverityError {
 			summary.Errors++
 		} else {
 			summary.Warnings++
+		}
+		if f.Code == CodeDocsMissing || f.Code == CodeDocsStale {
+			docsNeedAction = true
+		}
+	}
+
+	var backfill *BackfillSummary
+	unconnected := len(cat.Unannotated)
+	uncovered := partial + none
+	connected := len(cat.Workflows) + len(cat.Parts) + len(cat.Internal)
+	totalViews := connected + unconnected
+	if unconnected > 0 || uncovered > 0 || docsNeedAction {
+		nextStep := ""
+		switch {
+		case unconnected > 0:
+			modSet := map[string]bool{}
+			for _, u := range cat.Unannotated {
+				modSet[firstNonEmpty(u.Module, "app")] = true
+			}
+			mods := sortedKeys(modSet)
+			nextStep = fmt.Sprintf("connect %d unconnected view(s) across %d module(s) (start with %q)", unconnected, len(mods), mods[0])
+		case docsNeedAction:
+			nextStep = "generate workflow role catalogs with cicadel workflows generate"
+		case uncovered > 0:
+			nextStep = fmt.Sprintf("add browser E2E tests for %d uncovered workflow(s)", uncovered)
+		}
+		backfill = &BackfillSummary{
+			UnconnectedViews:   unconnected,
+			UncoveredWorkflows: uncovered,
+			ConnectedViews:     connected,
+			TotalViews:         totalViews,
+			NextStep:           nextStep,
+			Command:            "cicadel workflows backfill",
 		}
 	}
 
@@ -288,6 +366,7 @@ func Check(opts CheckOptions) (CheckReport, error) {
 		Strict:   opts.Strict,
 		Summary:  summary,
 		Findings: findings,
+		Backfill: backfill,
 		Catalog:  cat,
 	}, nil
 }
@@ -344,7 +423,46 @@ func FormatCheckText(w io.Writer, rep CheckReport) error {
 			}
 		}
 	}
+	if rep.Backfill != nil {
+		if _, err := fmt.Fprintf(w, "backfill: %d/%d views connected (%d unconnected), %d uncovered workflow(s) — %s\n",
+			rep.Backfill.ConnectedViews,
+			rep.Backfill.TotalViews,
+			rep.Backfill.UnconnectedViews,
+			rep.Backfill.UncoveredWorkflows,
+			rep.Backfill.NextStep,
+		); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "  run: %s\n", rep.Backfill.Command); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func formatMissingSpecMessage(u UnannotatedTarget) string {
+	target := strings.TrimSpace(fmt.Sprintf("%s %s %s", u.Kind, u.Method, u.Path))
+	if u.Symbol != "" {
+		if u.HandlerFile != "" && (u.HandlerFile != u.File || u.HandlerLine != u.Line) {
+			return fmt.Sprintf("%s (%s at %s) has no workflow spec or internal opt-out", target, u.Symbol, formatSourceLoc(u.HandlerFile, u.HandlerLine))
+		}
+		return fmt.Sprintf("%s (%s) has no workflow spec or internal opt-out", target, u.Symbol)
+	}
+	return fmt.Sprintf("%s has no workflow spec or internal opt-out", target)
+}
+
+func formatPartTarget(p Spec) string {
+	route := strings.TrimSpace(p.Method + " " + p.Path)
+	switch {
+	case route != "" && p.Symbol != "":
+		return fmt.Sprintf("%s (%s)", route, p.Symbol)
+	case route != "":
+		return route
+	case p.Symbol != "":
+		return p.Symbol
+	default:
+		return formatSourceLoc(p.File, p.Line)
+	}
 }
 
 func fixHintForCode(code string) string {

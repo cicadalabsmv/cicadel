@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e/video"
 )
 
 type locatorStep struct {
@@ -192,14 +194,30 @@ func (l *Locator) String() string {
 }
 
 type locatorProbe struct {
-	Count   int     `json:"count"`
-	Found   bool    `json:"found"`
-	Visible bool    `json:"visible"`
-	Text    string  `json:"text"`
-	Tag     string  `json:"tag"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	Error   string  `json:"error,omitempty"`
+	Count        int                 `json:"count"`
+	Found        bool                `json:"found"`
+	Visible      bool                `json:"visible"`
+	Text         string              `json:"text"`
+	Tag          string              `json:"tag"`
+	X            float64             `json:"x"`
+	Y            float64             `json:"y"`
+	BX           float64             `json:"bx,omitempty"`
+	BY           float64             `json:"by,omitempty"`
+	BW           float64             `json:"bw,omitempty"`
+	BH           float64             `json:"bh,omitempty"`
+	Style        string              `json:"style,omitempty"`
+	Scrolled     bool                `json:"scrolled,omitempty"`
+	InputTyp     string              `json:"input_type,omitempty"`
+	Options      []selectOptionProbe `json:"options,omitempty"`
+	TargetIndex  int                 `json:"target_index,omitempty"`
+	MatchedValue string              `json:"matched_value,omitempty"`
+	Dark         bool                `json:"dark,omitempty"`
+	FontSize     float64             `json:"font_size,omitempty"`
+	Error        string              `json:"error,omitempty"`
+}
+
+func (p locatorProbe) rect() video.Rect {
+	return video.Rect{X: p.BX, Y: p.BY, W: p.BW, H: p.BH}
 }
 
 func (l *Locator) queryJS(action string, arg string) string {
@@ -262,49 +280,216 @@ func (l *Locator) waitStrictMatch(requireVisible bool, action, arg string) (loca
 
 // Click waits for a unique visible element and dispatches a real click at its center.
 func (l *Locator) Click() error {
-	probe, err := l.waitStrictMatch(true, "prepare_click", "")
+	if !l.page.isRecording() {
+		probe, err := l.waitStrictMatch(true, "prepare_click", "")
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
+		defer cancel()
+		if probe.X > 0 || probe.Y > 0 {
+			if err := l.page.browser.ClickAt(ctx, probe.X, probe.Y); err != nil {
+				return fmt.Errorf("e2e: click %s: %w", l.String(), err)
+			}
+		} else {
+			// Fallback for fake drivers that don't compute layout bounding boxes.
+			if _, err := l.evalProbe(ctx, "dom_click", ""); err != nil {
+				return fmt.Errorf("e2e: click %s: %w", l.String(), err)
+			}
+		}
+		// Let microtasks / navigation start settle briefly.
+		time.Sleep(30 * time.Millisecond)
+		return nil
+	}
+
+	probe, err := l.waitStrictMatch(true, "prepare_click_smooth", "")
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
+	pacing := l.page.activePacing()
+	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+pacing.MaxMove+pacing.ScrollSettle+pacing.PostClickDelay+l.page.slowMoDelay()))
 	defer cancel()
+
+	if probe.Scrolled && pacing.ScrollSettle > 0 {
+		sleepCtx(ctx, pacing.ScrollSettle)
+		if updated, rErr := l.evalProbe(ctx, "measure_rect", ""); rErr == nil && updated.Found {
+			probe = updated
+		}
+	}
+
 	if probe.X > 0 || probe.Y > 0 {
-		if err := l.page.browser.ClickAt(ctx, probe.X, probe.Y); err != nil {
+		if err := l.page.clickAtPoint(ctx, probe.X, probe.Y, probe.rect(), video.PointerStyle(probe.Style)); err != nil {
 			return fmt.Errorf("e2e: click %s: %w", l.String(), err)
 		}
 	} else {
-		// Fallback for fake drivers that don't compute layout bounding boxes.
 		if _, err := l.evalProbe(ctx, "dom_click", ""); err != nil {
 			return fmt.Errorf("e2e: click %s: %w", l.String(), err)
 		}
 	}
-	// Let microtasks / navigation start settle briefly.
 	time.Sleep(30 * time.Millisecond)
 	return nil
 }
 
 // Fill waits for a unique visible input/textarea, clears it, and enters value.
 func (l *Locator) Fill(value string) error {
-	if _, err := l.waitStrictMatch(true, "fill", value); err != nil {
+	if !l.page.isRecording() {
+		if _, err := l.waitStrictMatch(true, "fill", value); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	probe, err := l.waitStrictMatch(true, "prepare_fill", "smooth")
+	if err != nil {
 		return err
+	}
+	pacing := l.page.activePacing()
+	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+pacing.MaxMove+pacing.MaxFieldType+pacing.ScrollSettle+pacing.PostTypeDelay+l.page.slowMoDelay()))
+	defer cancel()
+
+	if probe.Scrolled && pacing.ScrollSettle > 0 {
+		sleepCtx(ctx, pacing.ScrollSettle)
+		if updated, rErr := l.evalProbe(ctx, "measure_rect", ""); rErr == nil && updated.Found {
+			probe.X, probe.Y = updated.X, updated.Y
+			probe.BX, probe.BY, probe.BW, probe.BH = updated.BX, updated.BY, updated.BW, updated.BH
+		}
+	}
+
+	if probe.X > 0 || probe.Y > 0 {
+		if err := l.page.focusAtPoint(ctx, probe.X, probe.Y, probe.rect(), video.PointerText); err != nil {
+			return fmt.Errorf("e2e: focus %s: %w", l.String(), err)
+		}
+	}
+
+	if pacing.TypeCharDelay > 0 && (probe.X > 0 || probe.Y > 0) {
+		if _, err := l.evalProbe(ctx, "clear_focus", ""); err != nil {
+			return fmt.Errorf("e2e: clear %s: %w", l.String(), err)
+		}
+		typed, typeErr := l.page.typeTextProgressive(ctx, value, isTextualInputType(probe.InputTyp), func(partial string) error {
+			_, err := l.evalProbe(ctx, "set_value_input", partial)
+			return err
+		})
+		if typeErr != nil {
+			return fmt.Errorf("e2e: fill %s: %w", l.String(), typeErr)
+		}
+		if typed {
+			if _, err := l.evalProbe(ctx, "finalize_fill", value); err != nil {
+				return fmt.Errorf("e2e: finalize fill %s: %w", l.String(), err)
+			}
+		}
+	} else {
+		if _, err := l.evalProbe(ctx, "fill", value); err != nil {
+			return fmt.Errorf("e2e: fill %s: %w", l.String(), err)
+		}
+	}
+
+	if dwell := pacing.PostTypeDelay + l.page.slowMoDelay(); dwell > 0 {
+		sleepCtx(ctx, dwell)
 	}
 	return nil
 }
 
 // SelectOption waits for a unique visible <select> and selects by value or label.
 func (l *Locator) SelectOption(value string) error {
-	if _, err := l.waitStrictMatch(true, "select", value); err != nil {
+	if !l.page.isRecording() {
+		if _, err := l.waitStrictMatch(true, "select", value); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	probe, err := l.waitStrictMatch(true, "prepare_select", value)
+	if err != nil {
 		return err
 	}
-	return nil
+	pacing := l.page.activePacing()
+	totalBudget := pacing.MaxMove*2 + pacing.ScrollSettle + pacing.HoverDelay +
+		pacing.DropdownOpenDelay + pacing.DropdownHoverDelay + pacing.PressDuration*2 +
+		pacing.PostTypeDelay + l.page.slowMoDelay()
+	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+totalBudget))
+	defer cancel()
+
+	if probe.Scrolled && pacing.ScrollSettle > 0 {
+		sleepCtx(ctx, pacing.ScrollSettle)
+		if updated, rErr := l.evalProbe(ctx, "measure_rect", ""); rErr == nil && updated.Found {
+			probe.X, probe.Y = updated.X, updated.Y
+			probe.BX, probe.BY, probe.BW, probe.BH = updated.BX, updated.BY, updated.BW, updated.BH
+		}
+	}
+
+	matchedVal := probe.MatchedValue
+	if len(probe.Options) == 0 {
+		matchedVal = value
+	}
+	info := selectDropdownInfo{
+		Box:          probe.rect(),
+		CenterX:      probe.X,
+		CenterY:      probe.Y,
+		Options:      toVideoDropdownOptions(probe.Options),
+		TargetIndex:  probe.TargetIndex,
+		MatchedValue: matchedVal,
+		Dark:         probe.Dark,
+		FontSize:     probe.FontSize,
+	}
+	return l.page.selectDropdown(
+		ctx,
+		info,
+		func() error {
+			_, err := l.evalProbe(ctx, "focus_el", "")
+			return err
+		},
+		func(val string) error {
+			res, err := l.evalProbe(ctx, "select", val)
+			if err != nil {
+				return err
+			}
+			if res.Error != "" {
+				return fmt.Errorf("e2e: select on %s: %s", l.String(), res.Error)
+			}
+			return nil
+		},
+	)
 }
 
 // Submit submits the element's form via requestSubmit().
 func (l *Locator) Submit() error {
+	if !l.page.isRecording() {
+		if _, err := l.waitStrictMatch(false, "submit", ""); err != nil {
+			return err
+		}
+		time.Sleep(40 * time.Millisecond)
+		return nil
+	}
+
+	pacing := l.page.activePacing()
+	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+pacing.MaxMove+pacing.PostClickDelay+l.page.slowMoDelay()))
+	defer cancel()
+	if probe, err := l.waitStrictMatch(false, "prepare_submit", ""); err == nil && (probe.X > 0 || probe.Y > 0) {
+		if probe.Scrolled && pacing.ScrollSettle > 0 {
+			sleepCtx(ctx, pacing.ScrollSettle)
+			if updated, rErr := l.evalProbe(ctx, "prepare_submit", "nosmooth"); rErr == nil && updated.Found {
+				probe = updated
+			}
+		}
+		_ = l.page.glideTo(ctx, probe.X, probe.Y, video.PointerHand)
+		if pacing.HoverDelay > 0 {
+			sleepCtx(ctx, pacing.HoverDelay)
+		}
+		if rec := l.page.getRecorder(); rec != nil {
+			now := time.Now()
+			if probe.BW > 0 && probe.BH > 0 {
+				rec.RecordHighlight(now, now.Add(380*time.Millisecond), probe.rect())
+			}
+			rec.RecordClick(now, now.Add(max(75*time.Millisecond, pacing.PressDuration)), probe.X, probe.Y)
+		}
+	}
 	if _, err := l.waitStrictMatch(false, "submit", ""); err != nil {
 		return err
 	}
 	time.Sleep(40 * time.Millisecond)
+	if dwell := pacing.PostClickDelay + l.page.slowMoDelay(); dwell > 0 {
+		sleepCtx(ctx, dwell)
+	}
 	return nil
 }
 
@@ -580,21 +765,126 @@ const locatorRuntimeJS = `(() => {
   const text = norm(el.innerText || el.textContent || el.value || '');
   const tag = (el.tagName || '').toLowerCase();
 
+  const inferPointerStyle = target => {
+    if (!target) return 'arrow';
+    const t = (target.tagName || '').toLowerCase();
+    const role = (target.getAttribute('role') || '').toLowerCase();
+    if (t === 'textarea' || target.isContentEditable || role === 'textbox') return 'text';
+    if (t === 'input') {
+      const tp = (target.type || 'text').toLowerCase();
+      if (['checkbox', 'radio', 'submit', 'button', 'reset', 'file'].includes(tp)) return 'pointer';
+      return 'text';
+    }
+    if (t === 'button' || t === 'select' || t === 'summary' || t === 'label' || (t === 'a' && target.hasAttribute('href'))) {
+      return 'pointer';
+    }
+    if (['button', 'link', 'tab', 'checkbox', 'radio', 'menuitem', 'combobox', 'option'].includes(role)) {
+      return 'pointer';
+    }
+    const cs = window.getComputedStyle(target);
+    if (cs && cs.cursor === 'pointer') return 'pointer';
+    if (cs && cs.cursor === 'text') return 'text';
+    return 'arrow';
+  };
+
+  const inViewport = rect => (
+    rect.top >= 4 &&
+    rect.left >= 4 &&
+    rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) - 4 &&
+    rect.right <= (window.innerWidth || document.documentElement.clientWidth) - 4
+  );
+
+  const packRect = (target, scrolled, inputType) => {
+    const rect = target.getBoundingClientRect();
+    return {
+      count,
+      found: true,
+      visible: true,
+      text,
+      tag,
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      bx: rect.left,
+      by: rect.top,
+      bw: rect.width,
+      bh: rect.height,
+      style: inferPointerStyle(target),
+      scrolled: !!scrolled,
+      input_type: inputType || ''
+    };
+  };
+
+  const setNativeValue = (target, val) => {
+    if (target.matches('input, textarea')) {
+      const proto = target.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(target, val);
+      else target.value = val;
+    } else {
+      target.textContent = val;
+    }
+  };
+
   if (action === 'probe') {
     return { count, found: true, visible: vis, text, tag, x: 0, y: 0 };
   }
-  if (!vis && action !== 'submit') {
+  if (!vis && action !== 'submit' && action !== 'prepare_submit') {
     return { count, found: true, visible: false, text, tag, x: 0, y: 0 };
   }
 
+  if (action === 'measure_rect') {
+    return packRect(el, false, '');
+  }
   if (action === 'prepare_click') {
     el.scrollIntoView({ block: 'center', inline: 'center' });
-    const rect = el.getBoundingClientRect();
-    return { count, found: true, visible: true, text, tag, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    return packRect(el, false, '');
+  }
+  if (action === 'prepare_click_smooth') {
+    const r0 = el.getBoundingClientRect();
+    let scrolled = false;
+    if (!inViewport(r0)) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      scrolled = true;
+    }
+    return packRect(el, scrolled, '');
   }
   if (action === 'dom_click') {
     el.click();
     return { count, found: true, visible: true, text, tag, x: 0, y: 0 };
+  }
+  if (action === 'prepare_fill') {
+    if (!el.matches('input, textarea, [contenteditable="true"]')) {
+      return { count, found: true, visible: true, text, tag, x: 0, y: 0, error: 'element is not fillable (' + tag + ')' };
+    }
+    const r0 = el.getBoundingClientRect();
+    let scrolled = false;
+    if (!inViewport(r0)) {
+      el.scrollIntoView({ behavior: arg === 'smooth' ? 'smooth' : 'auto', block: 'center', inline: 'center' });
+      scrolled = true;
+    }
+    const inputType = tag === 'textarea' ? 'textarea' : (el.isContentEditable ? 'contenteditable' : (el.type || 'text').toLowerCase());
+    return packRect(el, scrolled, inputType);
+  }
+  if (action === 'clear_focus') {
+    el.focus();
+    setNativeValue(el, '');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return { count, found: true, visible: true, text: '', tag, x: 0, y: 0 };
+  }
+  if (action === 'set_value_input') {
+    el.focus();
+    setNativeValue(el, arg);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return { count, found: true, visible: true, text: arg, tag, x: 0, y: 0 };
+  }
+  if (action === 'finalize_fill') {
+    const curVal = el.matches('input, textarea') ? el.value : (el.textContent || '');
+    if (curVal !== arg) {
+      setNativeValue(el, arg);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { count, found: true, visible: true, text: arg, tag, x: 0, y: 0 };
   }
   if (action === 'fill') {
     if (!el.matches('input, textarea, [contenteditable="true"]')) {
@@ -602,17 +892,81 @@ const locatorRuntimeJS = `(() => {
     }
     el.scrollIntoView({ block: 'center', inline: 'center' });
     el.focus();
-    if (el.matches('input, textarea')) {
-      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      if (setter) setter.call(el, arg);
-      else el.value = arg;
-    } else {
-      el.textContent = arg;
-    }
+    setNativeValue(el, arg);
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return { count, found: true, visible: true, text: arg, tag, x: 0, y: 0 };
+  }
+  const isDarkBg = target => {
+    const parseColor = str => {
+      if (!str) return null;
+      const m = str.match(/rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i);
+      if (m) {
+        const a = m[4] === undefined ? 1 : parseFloat(m[4]);
+        return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a };
+      }
+      const ms = str.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)/i);
+      if (ms) {
+        const a = ms[4] === undefined ? 1 : parseFloat(ms[4]);
+        return { r: parseFloat(ms[1]) * 255, g: parseFloat(ms[2]) * 255, b: parseFloat(ms[3]) * 255, a };
+      }
+      return null;
+    };
+    let cur = target;
+    while (cur) {
+      const cs = window.getComputedStyle(cur);
+      if (cs) {
+        const c = parseColor(cs.backgroundColor);
+        if (c && c.a > 0.15) {
+          const lum = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+          return lum < 0.45;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  };
+
+  if (action === 'focus_el') {
+    el.focus();
+    return { count, found: true, visible: true, text, tag, x: 0, y: 0 };
+  }
+  if (action === 'prepare_select') {
+    if (el.tagName !== 'SELECT') {
+      return { count, found: true, visible: true, text, tag, x: 0, y: 0, error: 'element is not a <select> (' + tag + ')' };
+    }
+    const r0 = el.getBoundingClientRect();
+    let scrolled = false;
+    if (!inViewport(r0)) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      scrolled = true;
+    }
+    const opts = Array.from(el.options).map(opt => ({
+      label: norm(opt.textContent || opt.label || opt.value),
+      value: opt.value,
+      selected: !!opt.selected,
+      disabled: !!opt.disabled
+    }));
+    let targetIndex = -1;
+    let matchedValue = '';
+    for (let i = 0; i < el.options.length; i++) {
+      const opt = el.options[i];
+      if (opt.value === arg || norm(opt.textContent) === norm(arg)) {
+        targetIndex = i;
+        matchedValue = opt.value;
+        break;
+      }
+    }
+    if (targetIndex < 0) {
+      return { count, found: true, visible: true, text, tag, x: 0, y: 0, error: 'option not found: ' + arg };
+    }
+    const packed = packRect(el, scrolled, 'select');
+    packed.options = opts;
+    packed.target_index = targetIndex;
+    packed.matched_value = matchedValue;
+    packed.dark = isDarkBg(el);
+    packed.font_size = parseFloat(window.getComputedStyle(el).fontSize) || 14;
+    return packed;
   }
   if (action === 'select') {
     if (el.tagName !== 'SELECT') {
@@ -632,6 +986,24 @@ const locatorRuntimeJS = `(() => {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return { count, found: true, visible: true, text: el.value, tag, x: 0, y: 0 };
+  }
+  if (action === 'prepare_submit') {
+    const form = el.tagName === 'FORM' ? el : el.closest('form');
+    if (!form) {
+      return { count, found: true, visible: vis, text, tag, x: 0, y: 0, error: 'no enclosing <form> found' };
+    }
+    const btn = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+    const target = (btn && isVisible(btn)) ? btn : (vis ? el : null);
+    if (!target) {
+      return { count, found: true, visible: vis, text, tag, x: 0, y: 0 };
+    }
+    const r0 = target.getBoundingClientRect();
+    let scrolled = false;
+    if (arg !== 'nosmooth' && !inViewport(r0)) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      scrolled = true;
+    }
+    return packRect(target, scrolled, '');
   }
   if (action === 'submit') {
     const form = el.tagName === 'FORM' ? el : el.closest('form');

@@ -92,7 +92,7 @@ package in `internal/cicadeltest/`.
   code, logs, diagnostics, and docs.
 - **CLI surface (`cmd/cicadel`):** `startproject`, `startapp` (`--api`,
   `--crud`, `--fullstack`), `startpackage`, `generate <crud|component|page>`,
-  `workflows <generate|check>`, `e2e <install|test|record|gallery>`,
+  `workflows <generate|check|backfill>`, `e2e <install|test|record|gallery>`,
   `ui [new|generate|build|check|list|css]`, `dev` (including browser checks and
   `dev browser install`), `test`, `verify`, `docs`, `mcp`, and `secretkey`.
 
@@ -188,13 +188,16 @@ minimizing tool calls, authored LOC, and compile-fix loops.
   security assertions, and `pkg/apptest/e2e/video` per-role chaptered MP4
   compositor and static gallery via `cicadel e2e <install|test|record|gallery>`).
 - **Workflow specs & role catalogs (`pkg/workflows`, `cmd/cicadel/workflows.go`):**
-  AST scanner and deterministic generator for `// cicadel:workflow` doc
-  comments and typed `urls.WithWorkflow` / `urls.InternalRoute` /
+  AST scanner and deterministic generator for `// cicadel:workflow` and
+  multi-view `// cicadel:workflow-part` doc comments plus typed
+  `urls.WithWorkflow` / `urls.WithWorkflowPart` / `urls.InternalRoute` /
   `views.ResourceConfig[T].Workflow` / `views.Action[T].Workflow` metadata.
   `cicadel workflows generate` writes `agentdocs/workflows/{role}.md` and
   `README.md`; `cicadel workflows check [--strict] [--json]` enforces ID/story
-  contracts, bidirectional E2E links, pre-E2E RBAC/parity checks, and catalog
-  freshness. See [docs/workflows-and-e2e.md](docs/workflows-and-e2e.md).
+  contracts, part target validity, bidirectional E2E links, pre-E2E RBAC/parity
+  checks, and catalog freshness; `cicadel workflows backfill [--module MOD] [--limit N] [--json]`
+  provides read-only deterministic backfill guidance for upgrading existing
+  repositories. See [docs/workflows-and-e2e.md](docs/workflows-and-e2e.md).
 - **Introspection & offline docs:** `manage.go describe --json` (secret-redacted
   `ProjectManifest`: apps, routes with `workflow` metadata, models, migrations,
   API summary, settings keys, commands), `manage.go routes --json` (`--app`,

@@ -56,6 +56,9 @@ type Options struct {
 	RecordVideo bool
 	// VideoOutDir defaults to CICADEL_E2E_OUT_DIR or ".cicadel/e2e/clips".
 	VideoOutDir string
+	// Video configures pacing, cursor compositing, FPS, and overlay defaults
+	// when RecordVideo is enabled (zero overhead when RecordVideo is false).
+	Video VideoOptions
 	// RoleFilter defaults to CICADEL_E2E_ROLE. Non-matching Workflow calls skip cleanly.
 	RoleFilter string
 
@@ -170,6 +173,7 @@ func resolveOptions(t testing.TB, opts Options) Options {
 			opts.VideoOutDir = filepath.Join(".cicadel", "e2e", "clips")
 		}
 	}
+	opts.Video = resolveVideoOptions(t, opts.Video, opts.RecordVideo)
 	if strings.TrimSpace(opts.RoleFilter) == "" {
 		opts.RoleFilter = strings.TrimSpace(os.Getenv("CICADEL_E2E_ROLE"))
 	}

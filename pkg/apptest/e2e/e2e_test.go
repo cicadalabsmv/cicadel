@@ -12,6 +12,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e/video"
+	"golang.org/x/image/font/gofont/goregular"
 )
 
 // fakeDriver implements Driver/BrowserContext/BrowserPage for deterministic unit tests.
@@ -195,6 +198,25 @@ func TestViewportsAndParsing(t *testing.T) {
 	if ViewportMobile.Width != 390 || ViewportMobile.Height != 844 || !ViewportMobile.Mobile {
 		t.Fatalf("unexpected ViewportMobile: %+v", ViewportMobile)
 	}
+	if ViewportIPhone.Name != "iphone" || ViewportIPhone.Width != 393 || ViewportIPhone.Height != 852 || ViewportIPhone.DPR != 1 || !ViewportIPhone.Mobile {
+		t.Fatalf("unexpected ViewportIPhone: %+v", ViewportIPhone)
+	}
+	if ViewportPixel.Name != "pixel" || ViewportPixel.Width != 412 || ViewportPixel.Height != 915 || ViewportPixel.DPR != 1 || !ViewportPixel.Mobile {
+		t.Fatalf("unexpected ViewportPixel: %+v", ViewportPixel)
+	}
+
+	if got, err := ParseViewport("iphone"); err != nil || got != ViewportIPhone {
+		t.Fatalf("ParseViewport(iphone) = %+v, %v", got, err)
+	}
+	if got, err := ParseViewport("PIXEL"); err != nil || got != ViewportPixel {
+		t.Fatalf("ParseViewport(PIXEL) = %+v, %v", got, err)
+	}
+	if got := (Viewport{Width: 393, Height: 852, Mobile: true}).normalized(); got.Name != "iphone" || got.DPR != 1 {
+		t.Fatalf("normalized iPhone = %+v", got)
+	}
+	if got := (Viewport{Width: 412, Height: 915, Mobile: true}).normalized(); got.Name != "pixel" || got.DPR != 1 {
+		t.Fatalf("normalized Pixel = %+v", got)
+	}
 
 	vp, err := ParseViewport("1440x900")
 	if err != nil || vp.Width != 1440 || vp.Height != 900 || vp.Mobile {
@@ -209,6 +231,29 @@ func TestViewportsAndParsing(t *testing.T) {
 	}
 	if _, err := ParseViewport("99999x100"); err == nil {
 		t.Fatal("expected error for oversized viewport")
+	}
+
+	// ParseViewportList: empty, comma-separated with deduplication, and "all".
+	defList, err := ParseViewportList("")
+	if err != nil || len(defList) != 1 || defList[0] != ViewportDesktop {
+		t.Fatalf("ParseViewportList('') = %+v, %v", defList, err)
+	}
+	multi, err := ParseViewportList("iphone, pixel, desktop, IPHONE, 1440x900")
+	if err != nil || len(multi) != 4 || multi[0] != ViewportIPhone || multi[1] != ViewportPixel || multi[2] != ViewportDesktop || multi[3].Name != "1440x900" {
+		t.Fatalf("ParseViewportList(multi) = %+v, %v", multi, err)
+	}
+	allList, err := ParseViewportList("all")
+	if err != nil || len(allList) != 4 || allList[0] != ViewportDesktop || allList[1] != ViewportTablet || allList[2] != ViewportIPhone || allList[3] != ViewportPixel {
+		t.Fatalf("ParseViewportList(all) = %+v, %v", allList, err)
+	}
+	allPlus, err := ParseViewportList("pixel,all")
+	if err != nil || len(allPlus) != 4 || allPlus[0] != ViewportPixel || allPlus[1] != ViewportDesktop || allPlus[2] != ViewportTablet || allPlus[3] != ViewportIPhone {
+		t.Fatalf("ParseViewportList(pixel,all) = %+v, %v", allPlus, err)
+	}
+	for _, bad := range []string{",", "iphone,,desktop", "iphone,bogus"} {
+		if _, err := ParseViewportList(bad); err == nil {
+			t.Errorf("ParseViewportList(%q) expected error", bad)
+		}
 	}
 }
 
@@ -660,5 +705,398 @@ func TestStripAmbientSecrets(t *testing.T) {
 		if got := os.Getenv(key); got != "" {
 			t.Errorf("expected %s to be stripped, got %q", key, got)
 		}
+	}
+}
+
+func TestVideoProfileOverlayAndPacingDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want VideoProfile
+	}{
+		{"", VideoProfileReview},
+		{"fast", VideoProfileFast},
+		{"review", VideoProfileReview},
+		{"showcase", VideoProfileShowcase},
+		{"demo", VideoProfileShowcase},
+		{"DEMO", VideoProfileShowcase},
+	} {
+		got, err := ParseVideoProfile(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseVideoProfile(%q) = (%q, %v), want (%q, nil)", tc.in, got, err, tc.want)
+		}
+	}
+	if _, err := ParseVideoProfile("cinematic"); err == nil {
+		t.Fatal("expected error for invalid profile")
+	}
+
+	for _, tc := range []struct {
+		in   string
+		want VideoOverlayMode
+	}{
+		{"", VideoOverlayReview},
+		{"review", VideoOverlayReview},
+		{"minimal", VideoOverlayMinimal},
+		{"clean", VideoOverlayClean},
+	} {
+		got, err := ParseVideoOverlay(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseVideoOverlay(%q) = (%q, %v), want (%q, nil)", tc.in, got, err, tc.want)
+		}
+	}
+	if _, err := ParseVideoOverlay("banner"); err == nil {
+		t.Fatal("expected error for invalid overlay")
+	}
+
+	fastP := PacingForProfile(VideoProfileFast)
+	if fastP.MinMove != 0 || fastP.MaxMove != 0 || fastP.TypeCharDelay != 0 || fastP.FPS != 15 || fastP.EndHold != 500*time.Millisecond {
+		t.Fatalf("unexpected fast pacing: %+v", fastP)
+	}
+	revP := PacingForProfile(VideoProfileReview)
+	if revP.NavSettle != 400*time.Millisecond || revP.FPS != 24 || revP.EndHold != 950*time.Millisecond || revP.CRF != 21 {
+		t.Fatalf("unexpected review pacing: %+v", revP)
+	}
+	showP := PacingForProfile(VideoProfileShowcase)
+	if showP.NavSettle != 600*time.Millisecond || showP.FPS != 30 || showP.EndHold != 1400*time.Millisecond || showP.CRF != 19 {
+		t.Fatalf("unexpected showcase pacing: %+v", showP)
+	}
+
+	// Verify environment resolution for showcase defaults and slow-mo capping.
+	t.Setenv("CICADEL_E2E_PROFILE", "demo")
+	t.Setenv("CICADEL_E2E_CURSOR", "0")
+	t.Setenv("CICADEL_E2E_SLOW_MO", "9s")
+	t.Setenv("CICADEL_E2E_FRAME", "1")
+	resolved := resolveVideoOptions(t, VideoOptions{}, true)
+	if resolved.Profile != VideoProfileShowcase || resolved.FPS != 30 || resolved.Overlay != VideoOverlayMinimal {
+		t.Fatalf("unexpected showcase env resolution: %+v", resolved)
+	}
+	if resolved.CursorEnabled() {
+		t.Fatalf("expected CursorEnabled=false when CICADEL_E2E_CURSOR=0")
+	}
+	if resolved.SlowMo != maxBeatDuration {
+		t.Fatalf("SlowMo = %v, want capped %v", resolved.SlowMo, maxBeatDuration)
+	}
+	if !resolved.BrowserFrame {
+		t.Fatalf("expected BrowserFrame=true when CICADEL_E2E_FRAME=1")
+	}
+}
+
+func TestZeroOverheadWhenRecordVideoDisabled(t *testing.T) {
+	t.Parallel()
+
+	fd := newFakeDriver()
+	fd.evalFn = func(expr string, out any) error {
+		if out == nil {
+			return nil
+		}
+		if strings.Contains(expr, "broken_images") {
+			return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+		}
+		return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Go","tag":"button","x":120,"y":80,"bx":90,"by":60,"bw":60,"bh":40,"style":"pointer"}`), out)
+	}
+
+	s := NewSuite(t, Options{
+		Handler:     http.NewServeMux(),
+		Driver:      fd,
+		RecordVideo: false,
+		Video: VideoOptions{
+			Profile: VideoProfileShowcase,
+			SlowMo:  2 * time.Second,
+		},
+	})
+
+	start := time.Now()
+	s.WithRoleContext("public", func(p *Page) {
+		p.Goto("/fast")
+		p.Step("Zero overhead step")
+		if err := p.ByRole("button", "Go").Click(); err != nil {
+			t.Fatalf("Click: %v", err)
+		}
+		if err := p.ByLabel("Name").Fill("Hello World"); err != nil {
+			t.Fatalf("Fill: %v", err)
+		}
+		p.Beat(3 * time.Second)
+	})
+	if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
+		t.Fatalf("RecordVideo=false should incur 0ms pacing overhead even with Showcase+SlowMo, took %v", elapsed)
+	}
+}
+
+func TestPointerTelemetryAndFakeDriverFallback(t *testing.T) {
+	t.Parallel()
+
+	fd := newFakeDriver()
+	fd.evalFn = func(expr string, out any) error {
+		if out == nil {
+			return nil
+		}
+		if strings.Contains(expr, "broken_images") {
+			return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+		}
+		return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Submit","tag":"button","x":340,"y":220,"bx":290,"by":200,"bw":100,"bh":40,"style":"pointer"}`), out)
+	}
+
+	s := NewSuite(t, Options{
+		Handler:     http.NewServeMux(),
+		Driver:      fd,
+		RecordVideo: true,
+		VideoOutDir: t.TempDir(),
+		Video: VideoOptions{
+			Profile: VideoProfileFast,
+		},
+	})
+
+	var tlLenSeg, tlLenClick, tlLenHL int
+	s.WithRoleContext("public", func(p *Page) {
+		p.Goto("/demo")
+		if err := p.ByRole("button", "Submit").Click(); err != nil {
+			t.Fatalf("Click with fakeDriver fallback: %v", err)
+		}
+		tl := p.getRecorder().timelineSnapshot()
+		tlLenSeg = len(tl.Segments)
+		tlLenClick = len(tl.Clicks)
+		tlLenHL = len(tl.Highlights)
+	})
+
+	if tlLenSeg == 0 || tlLenClick == 0 || tlLenHL == 0 {
+		t.Fatalf("expected recorded pointer telemetry (segments=%d clicks=%d highlights=%d)", tlLenSeg, tlLenClick, tlLenHL)
+	}
+	foundClickAt := false
+	for _, c := range fd.callLog() {
+		if c == "ClickAt" {
+			foundClickAt = true
+			break
+		}
+	}
+	if !foundClickAt {
+		t.Fatalf("expected non-MouseMover fakeDriver to fall back to ClickAt; calls=%v", fd.callLog())
+	}
+}
+
+type fakeMousePage struct {
+	fakePage
+	mu        sync.Mutex
+	moves     [][2]float64
+	mouseDown int
+	mouseUp   int
+}
+
+func (p *fakeMousePage) MoveMouse(_ context.Context, x, y float64) error {
+	p.mu.Lock()
+	p.moves = append(p.moves, [2]float64{x, y})
+	p.mu.Unlock()
+	p.d.record("MoveMouse")
+	return nil
+}
+
+func (p *fakeMousePage) MouseDown(_ context.Context, _, _ float64) error {
+	p.mu.Lock()
+	p.mouseDown++
+	p.mu.Unlock()
+	p.d.record("MouseDown")
+	return nil
+}
+
+func (p *fakeMousePage) MouseUp(_ context.Context, _, _ float64) error {
+	p.mu.Lock()
+	p.mouseUp++
+	p.mu.Unlock()
+	p.d.record("MouseUp")
+	return nil
+}
+
+type fakeMouseDriver struct {
+	*fakeDriver
+	lastPage *fakeMousePage
+}
+
+func (d *fakeMouseDriver) NewContext(_ context.Context, _ ContextOptions) (BrowserContext, error) {
+	d.record("NewContext")
+	return &fakeMouseContext{d: d}, nil
+}
+
+type fakeMouseContext struct{ d *fakeMouseDriver }
+
+func (c *fakeMouseContext) NewPage(_ context.Context) (BrowserPage, error) {
+	c.d.record("NewPage")
+	p := &fakeMousePage{fakePage: fakePage{d: c.d.fakeDriver}}
+	c.d.lastPage = p
+	return p, nil
+}
+
+func (c *fakeMouseContext) Close() error {
+	c.d.record("Context.Close")
+	return nil
+}
+
+func TestSelectOptionAndFillFormDropdownTelemetry(t *testing.T) {
+	t.Parallel()
+
+	t.Run("recording enabled captures dropdown choreography without OS mouse press", func(t *testing.T) {
+		t.Parallel()
+
+		fd := &fakeMouseDriver{fakeDriver: newFakeDriver()}
+		fd.evalFn = func(expr string, out any) error {
+			if out == nil {
+				return nil
+			}
+			if strings.Contains(expr, "broken_images") {
+				return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+			}
+			// Locator.SelectOption prepare_select / UIKit.FillForm select probe.
+			if strings.Contains(expr, "prepare_select") || strings.Contains(expr, "isDarkBg") {
+				payload := `{
+					"count":1,"found":true,"visible":true,"text":"Medium","tag":"select","input_type":"select",
+					"x":420,"y":260,"bx":300,"by":240,"bw":240,"bh":40,"style":"pointer",
+					"options":[
+						{"label":"Low","value":"Low","selected":false},
+						{"label":"Medium","value":"Medium","selected":true},
+						{"label":"High","value":"High","selected":false}
+					],
+					"target_index":2,"matched_value":"High","dark":true,"font_size":15
+				}`
+				return json.Unmarshal([]byte(payload), out)
+			}
+			return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"High","tag":"select"}`), out)
+		}
+
+		s := NewSuite(t, Options{
+			Handler:     http.NewServeMux(),
+			Driver:      fd,
+			RecordVideo: true,
+			VideoOutDir: t.TempDir(),
+			Video: VideoOptions{
+				Profile: VideoProfileFast,
+			},
+		})
+
+		var tlCountDropdowns, tlCountSegments, tlCountClicks, tlCountHighlights int
+		var dark0, dark1 bool
+		var target0, target1 int
+		var fontSize0, fontSize1 float64
+		s.WithRoleContext("public", func(p *Page) {
+			p.Goto("/tasks/new")
+			if err := p.ByLabel("Priority").SelectOption("High"); err != nil {
+				t.Fatalf("Locator.SelectOption: %v", err)
+			}
+			if err := p.Kit().FillForm(map[string]string{"Priority": "High"}); err != nil {
+				t.Fatalf("UIKit.FillForm select: %v", err)
+			}
+			tl := p.getRecorder().timelineSnapshot()
+			tlCountDropdowns = len(tl.Dropdowns)
+			tlCountSegments = len(tl.Segments)
+			tlCountClicks = len(tl.Clicks)
+			tlCountHighlights = len(tl.Highlights)
+			if len(tl.Dropdowns) >= 2 {
+				dark0 = tl.Dropdowns[0].Dark
+				dark1 = tl.Dropdowns[1].Dark
+				target0 = tl.Dropdowns[0].TargetIndex
+				target1 = tl.Dropdowns[1].TargetIndex
+				fontSize0 = tl.Dropdowns[0].FontSize
+				fontSize1 = tl.Dropdowns[1].FontSize
+			}
+		})
+
+		if tlCountDropdowns != 2 {
+			t.Fatalf("expected 2 DropdownEvents (SelectOption + FillForm), got %d", tlCountDropdowns)
+		}
+		if !dark0 || !dark1 || target0 != 2 || target1 != 2 || fontSize0 != 15 || fontSize1 != 15 {
+			t.Fatalf("unexpected dropdown metadata: dark=(%v,%v) target=(%d,%d) fontSize=(%v,%v)", dark0, dark1, target0, target1, fontSize0, fontSize1)
+		}
+		if tlCountSegments < 4 || tlCountClicks < 4 || tlCountHighlights < 2 {
+			t.Fatalf("expected glide segments/clicks/highlights for both selects, got segs=%d clicks=%d hl=%d", tlCountSegments, tlCountClicks, tlCountHighlights)
+		}
+		// Must never send native OS MouseDown/MouseUp on <select> and must only
+		// call MoveMouse to the <select> center (never during in-menu glide).
+		if fd.lastPage == nil {
+			t.Fatal("expected fakeMousePage to be created")
+		}
+		if fd.lastPage.mouseDown != 0 || fd.lastPage.mouseUp != 0 {
+			t.Fatalf("expected 0 native MouseDown/MouseUp calls on <select>, got down=%d up=%d", fd.lastPage.mouseDown, fd.lastPage.mouseUp)
+		}
+		if len(fd.lastPage.moves) != 2 {
+			t.Fatalf("expected exactly 2 MoveMouse calls (to <select> centers, none during in-menu glides), got %d: %v", len(fd.lastPage.moves), fd.lastPage.moves)
+		}
+	})
+
+	t.Run("recording disabled keeps 0ms fast path for select", func(t *testing.T) {
+		t.Parallel()
+
+		fd := newFakeDriver()
+		fd.evalFn = func(expr string, out any) error {
+			if out == nil {
+				return nil
+			}
+			if strings.Contains(expr, "broken_images") {
+				return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+			}
+			return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"High","tag":"select"}`), out)
+		}
+
+		s := NewSuite(t, Options{
+			Handler:     http.NewServeMux(),
+			Driver:      fd,
+			RecordVideo: false,
+			Video: VideoOptions{
+				Profile: VideoProfileShowcase,
+				SlowMo:  2 * time.Second,
+			},
+		})
+
+		start := time.Now()
+		s.WithRoleContext("public", func(p *Page) {
+			p.Goto("/tasks/new")
+			if err := p.ByLabel("Priority").SelectOption("High"); err != nil {
+				t.Fatalf("SelectOption: %v", err)
+			}
+			if err := p.Kit().FillForm(map[string]string{"Priority": "High"}); err != nil {
+				t.Fatalf("FillForm: %v", err)
+			}
+		})
+		if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+			t.Fatalf("RecordVideo=false select fast path took %v, want <200ms", elapsed)
+		}
+	})
+}
+
+func TestResolveVideoThemeEnvAndFile(t *testing.T) {
+	dir := t.TempDir()
+	fontPath := filepath.Join(dir, "custom.ttf")
+	if err := os.WriteFile(fontPath, goregular.TTF, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	themePath := filepath.Join(dir, "theme.json")
+	if err := os.WriteFile(themePath, []byte(`{
+		"preset": "midnight",
+		"accent": "#6366f1",
+		"brand_name": "FileBrand",
+		"brand_url": "file.example.test",
+		"hide_footer": true,
+		"cursor_scale": 1.2
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("CICADEL_E2E_THEME_FILE", themePath)
+	t.Setenv("CICADEL_E2E_THEME", "light")
+	t.Setenv("CICADEL_E2E_ACCENT", "#0ea5e9")
+	t.Setenv("CICADEL_E2E_BG", "#f1f5f9,#e2e8f0")
+	t.Setenv("CICADEL_E2E_FRAME_STYLE", "minimal")
+	t.Setenv("CICADEL_E2E_BRAND", "Launchpad")
+	t.Setenv("CICADEL_E2E_BRAND_URL", "app.launchpad.dev")
+	t.Setenv("CICADEL_E2E_FONT", fontPath)
+	t.Setenv("CICADEL_E2E_CURSOR_SCALE", "1.4")
+
+	resolved := resolveVideoOptions(t, VideoOptions{
+		Theme: video.Theme{
+			BrandName: "OverrideBrand",
+		},
+	}, true)
+
+	if !resolved.BrowserFrame {
+		t.Fatal("expected CICADEL_E2E_FRAME_STYLE to enable BrowserFrame")
+	}
+	th := resolved.Theme
+	if th.Preset != video.ThemePresetLight || th.Accent != "#0ea5e9" || th.BackdropStart != "#f1f5f9" || th.BackdropEnd != "#e2e8f0" || th.FrameStyle != video.FrameStyleMinimal || th.BrandName != "OverrideBrand" || th.BrandURL != "app.launchpad.dev" || !th.HideFooter || th.FontPath != fontPath || th.CursorScale != 1.4 {
+		t.Fatalf("unexpected resolved theme: %+v", th)
 	}
 }

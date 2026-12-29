@@ -219,6 +219,14 @@ func WithWorkflow(route Route, spec workflows.Spec) Route {
 	return route
 }
 
+// WithWorkflowPart links route to an existing multi-view workflow identified by
+// workflowID, with an optional step description.
+func WithWorkflowPart(route Route, workflowID string, step ...string) Route {
+	spec := workflows.PartSpec(workflowID, step...)
+	route.Workflow = &spec
+	return route
+}
+
 // InternalRoute marks route as intentionally internal (not a user-facing
 // workflow) with an explanatory reason.
 func InternalRoute(route Route, reason string) Route {

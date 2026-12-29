@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,8 @@ type ClipMeta struct {
 	Width          int           `json:"width"`
 	Height         int           `json:"height"`
 	FPS            int           `json:"fps,omitempty"`
+	Profile        string        `json:"profile,omitempty"`
+	CursorEnabled  bool          `json:"cursor_enabled,omitempty"`
 	VideoFile      string        `json:"video_file"`
 	DurationMS     int64         `json:"duration_ms"`
 	Steps          []StepCaption `json:"steps,omitempty"`
@@ -85,6 +88,36 @@ type ComposeOptions struct {
 	FFprobePath   string
 	IntroDuration time.Duration
 	FPS           int
+
+	// Profile selects default quality, FPS, overlay, and transition behavior
+	// ("fast", "review", or "showcase"; "demo" is an alias for "showcase").
+	Profile string
+	// Overlay selects the clip overlay style ("review", "minimal", or "clean").
+	// Defaults to "review", or "minimal" when Profile is "showcase".
+	Overlay string
+	// BrowserFrame wraps each clip in a showcase browser window frame when true.
+	BrowserFrame bool
+	// Transitions enables subtle fade-in/fade-out transitions. When nil, defaults
+	// to true for "review"/"showcase" and false for "fast".
+	Transitions *bool
+	// CRF overrides H.264 quality (defaults: 19 showcase, 21 review, 23 fast).
+	CRF int
+	// NoIntro disables chapter intro title cards even in review overlay mode.
+	NoIntro bool
+	// Theme configures brand/marketing styling (preset, accent, backdrop,
+	// frame style, custom TrueType/OpenType font, brand labels, cursor scale).
+	Theme Theme
+}
+
+type composeConfig struct {
+	profile      string
+	overlay      string
+	browserFrame bool
+	transitions  bool
+	crf          int
+	introDur     time.Duration
+	fps          int
+	theme        Theme
 }
 
 type loadedClip struct {
@@ -99,8 +132,8 @@ type reelGroupKey struct {
 }
 
 // Compose reads all *.meta.json files from opts.ClipsDir, decorates each clip
-// with a 2.2s intro title card and persistent/step overlays, concatenates per
-// role (and viewport) into H.264 yuv420p MP4 reels with embedded FFMETADATA1
+// with optional intro title cards, showcase framing, and overlays, concatenates
+// per role (and viewport) into H.264 yuv420p MP4 reels with embedded FFMETADATA1
 // chapter markers, extracts poster thumbnails, writes manifest.json, and deletes
 // raw clips unless opts.KeepClips is true.
 func Compose(ctx context.Context, opts ComposeOptions) (Manifest, error) {
@@ -109,6 +142,9 @@ func Compose(ctx context.Context, opts ComposeOptions) (Manifest, error) {
 	}
 	if strings.TrimSpace(opts.OutDir) == "" {
 		return Manifest{}, errors.New("video: Compose requires OutDir")
+	}
+	if err := ValidateTheme(opts.Theme); err != nil {
+		return Manifest{}, err
 	}
 
 	ffmpegPath := opts.FFmpegPath
@@ -124,15 +160,6 @@ func Compose(ctx context.Context, opts ComposeOptions) (Manifest, error) {
 		if ffprobePath == "" {
 			ffprobePath = foundFFprobe
 		}
-	}
-
-	introDur := opts.IntroDuration
-	if introDur <= 0 {
-		introDur = 2200 * time.Millisecond
-	}
-	fps := opts.FPS
-	if fps <= 0 {
-		fps = 15
 	}
 
 	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
@@ -158,6 +185,8 @@ func Compose(ctx context.Context, opts ComposeOptions) (Manifest, error) {
 		}
 		return manifest, nil
 	}
+
+	cfg := resolveComposeConfig(opts, clips)
 
 	// Group clips by (role, viewport), plus an optional lifecycle-chains reel.
 	groups := map[reelGroupKey][]loadedClip{}
@@ -211,7 +240,7 @@ func Compose(ctx context.Context, opts ComposeOptions) (Manifest, error) {
 			return groupClips[i].meta.VideoFile < groupClips[j].meta.VideoFile
 		})
 
-		reel, err := composeReel(ctx, ffmpegPath, ffprobePath, workDir, opts.OutDir, key, groupClips, introDur, fps)
+		reel, err := composeReel(ctx, ffmpegPath, ffprobePath, workDir, opts.OutDir, key, groupClips, cfg)
 		if err != nil {
 			return Manifest{}, err
 		}
@@ -230,6 +259,100 @@ func Compose(ctx context.Context, opts ComposeOptions) (Manifest, error) {
 	}
 
 	return manifest, nil
+}
+
+func resolveComposeConfig(opts ComposeOptions, clips []loadedClip) composeConfig {
+	profile := normalizeComposeProfile(opts.Profile)
+	overlay := normalizeComposeOverlay(opts.Overlay, profile)
+
+	crf := opts.CRF
+	if crf <= 0 {
+		switch profile {
+		case "showcase":
+			crf = 19
+		case "fast":
+			crf = 23
+		default:
+			crf = 21
+		}
+	}
+
+	fps := opts.FPS
+	if fps <= 0 {
+		for _, c := range clips {
+			if c.meta.FPS > 0 {
+				fps = c.meta.FPS
+				break
+			}
+		}
+	}
+	if fps <= 0 {
+		switch profile {
+		case "showcase":
+			fps = 30
+		case "fast":
+			fps = 15
+		default:
+			fps = 24
+		}
+	}
+
+	var introDur time.Duration
+	switch {
+	case opts.NoIntro || opts.IntroDuration < 0:
+		introDur = 0
+	case opts.IntroDuration > 0:
+		introDur = opts.IntroDuration
+	default:
+		if overlay == "clean" || overlay == "minimal" {
+			introDur = 0
+		} else {
+			introDur = 2200 * time.Millisecond
+		}
+	}
+
+	transitions := profile != "fast"
+	if opts.Transitions != nil {
+		transitions = *opts.Transitions
+	}
+
+	return composeConfig{
+		profile:      profile,
+		overlay:      overlay,
+		browserFrame: opts.BrowserFrame,
+		transitions:  transitions,
+		crf:          crf,
+		introDur:     introDur,
+		fps:          fps,
+		theme:        opts.Theme,
+	}
+}
+
+func normalizeComposeProfile(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "fast":
+		return "fast"
+	case "showcase", "demo":
+		return "showcase"
+	default:
+		return "review"
+	}
+}
+
+func normalizeComposeOverlay(raw, profile string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "minimal":
+		return "minimal"
+	case "clean":
+		return "clean"
+	case "review":
+		return "review"
+	default:
+		if profile == "showcase" {
+			return "minimal"
+		}
+		return "review"
+	}
 }
 
 func loadClips(ctx context.Context, clipsDir, ffprobePath string) ([]loadedClip, error) {
@@ -295,8 +418,7 @@ func composeReel(
 	ffmpegPath, ffprobePath, workDir, outDir string,
 	key reelGroupKey,
 	clips []loadedClip,
-	introDur time.Duration,
-	fps int,
+	cfg composeConfig,
 ) (RoleReel, error) {
 	slug := safeSlug(key.role)
 	if key.viewport != "" && key.viewport != "desktop" {
@@ -314,6 +436,13 @@ func composeReel(
 	}
 	if targetH < 64 {
 		targetH = 800
+	}
+
+	reelTheme := cfg.theme
+	canvasW, canvasH := targetW, targetH
+	if cfg.browserFrame {
+		reelTheme.FrameStyle = ResolveFrameStyle(cfg.theme.FrameStyle, key.viewport, targetW, targetH)
+		canvasW, canvasH, _, _, _, _ = BrowserFrameLayoutWithTheme(targetW, targetH, reelTheme)
 	}
 
 	var segmentFiles []string
@@ -339,27 +468,40 @@ func composeReel(
 			title = workflowID
 		}
 
-		// 1. Render and encode intro title card segment.
-		introImg, err := RenderIntroCard(targetW, targetH, displayRole, workflowID, title, clip.meta.Story)
-		if err != nil {
-			return RoleReel{}, err
-		}
-		introPNG := filepath.Join(reelWork, prefix+"_intro.png")
-		if err := WritePNG(introPNG, introImg); err != nil {
-			return RoleReel{}, err
-		}
-		introMP4 := filepath.Join(reelWork, prefix+"_intro.mp4")
-		if err := encodeIntroSegment(ctx, ffmpegPath, introPNG, introMP4, introDur, fps); err != nil {
-			return RoleReel{}, err
-		}
-		introActualMS, err := ProbeDurationMS(ctx, ffprobePath, introMP4)
-		if err != nil || introActualMS <= 0 {
-			introActualMS = introDur.Milliseconds()
+		rt := ResolveTheme(reelTheme, displayRole)
+
+		// 1. Optional intro title card segment.
+		var introActualMS int64
+		var fallbackPosterImg *image.RGBA
+		if cfg.introDur > 0 {
+			introImg, err := RenderIntroCardWithTheme(canvasW, canvasH, displayRole, workflowID, title, clip.meta.Story, reelTheme)
+			if err != nil {
+				return RoleReel{}, err
+			}
+			fallbackPosterImg = introImg
+			introPNG := filepath.Join(reelWork, prefix+"_intro.png")
+			if err := WritePNG(introPNG, introImg); err != nil {
+				return RoleReel{}, err
+			}
+			introMP4 := filepath.Join(reelWork, prefix+"_intro.mp4")
+			if err := encodeIntroSegment(ctx, ffmpegPath, introPNG, introMP4, cfg.introDur, cfg.fps, cfg.crf, cfg.transitions && idx > 0, cfg.transitions, rt.FadeColorHex); err != nil {
+				return RoleReel{}, err
+			}
+			introActualMS, err = ProbeDurationMS(ctx, ffprobePath, introMP4)
+			if err != nil || introActualMS <= 0 {
+				introActualMS = cfg.introDur.Milliseconds()
+			}
+			segmentFiles = append(segmentFiles, introMP4)
 		}
 
-		// 2. Decorate clip with persistent overlay bar & time-windowed step captions.
+		// 2. Decorate clip with optional browser frame, overlay mode, and transitions.
+		// Never fade in from black on frame 0 when no intro precedes the first clip,
+		// and never fade the final frame of a reel to black so players end on the
+		// crisp settled UI state.
+		fadeInClip := cfg.transitions && (cfg.introDur > 0 || idx > 0)
+		fadeOutClip := cfg.transitions && idx+1 < len(clips)
 		decoratedMP4 := filepath.Join(reelWork, prefix+"_clip.mp4")
-		if err := decorateClip(ctx, ffmpegPath, reelWork, prefix, clip, targetW, targetH, fps, displayRole, workflowID, title, decoratedMP4); err != nil {
+		if err := decorateClip(ctx, ffmpegPath, reelWork, prefix, clip, targetW, targetH, canvasW, canvasH, cfg, reelTheme, rt, displayRole, workflowID, title, fadeInClip, fadeOutClip, decoratedMP4); err != nil {
 			return RoleReel{}, err
 		}
 		clipActualMS, err := ProbeDurationMS(ctx, ffprobePath, decoratedMP4)
@@ -375,8 +517,12 @@ func composeReel(
 			seekSec = 2.0
 		}
 		if err := extractPoster(ctx, ffmpegPath, decoratedMP4, posterAbs, seekSec); err != nil {
-			// Fallback to intro card PNG if frame extraction fails on a very short clip.
-			_ = WritePNG(posterAbs, introImg)
+			if fallbackPosterImg == nil {
+				fallbackPosterImg, _ = RenderIntroCardWithTheme(canvasW, canvasH, displayRole, workflowID, title, clip.meta.Story, reelTheme)
+			}
+			if fallbackPosterImg != nil {
+				_ = WritePNG(posterAbs, fallbackPosterImg)
+			}
 		}
 		if reelPosterRel == "" {
 			reelPosterRel = slug + ".poster.png"
@@ -385,14 +531,14 @@ func composeReel(
 			}
 		}
 
-		segmentFiles = append(segmentFiles, introMP4, decoratedMP4)
+		segmentFiles = append(segmentFiles, decoratedMP4)
 
 		startMS := cursorMS
 		chapDurMS := introActualMS + clipActualMS
 		endMS := startMS + chapDurMS
 		cursorMS = endMS
 
-		// Adjust step offsets relative to the chapter start (including intro card).
+		// Adjust step offsets relative to the chapter start (including intro card if present).
 		adjustedSteps := make([]StepCaption, 0, len(clip.meta.Steps))
 		for _, st := range clip.meta.Steps {
 			offset := st.OffsetMS
@@ -454,9 +600,9 @@ func composeReel(
 		"-map_chapters", "1",
 		"-c:v", "libx264",
 		"-preset", "veryfast",
-		"-crf", "23",
+		"-crf", fmt.Sprintf("%d", cfg.crf),
 		"-pix_fmt", "yuv420p",
-		"-r", fmt.Sprintf("%d", fps),
+		"-r", fmt.Sprintf("%d", cfg.fps),
 		"-movflags", "+faststart",
 		tmpOut,
 	}
@@ -478,14 +624,33 @@ func composeReel(
 		VideoPath:  videoRel,
 		PosterPath: reelPosterRel,
 		DurationMS: finalDurMS,
-		Width:      targetW,
-		Height:     targetH,
+		Width:      canvasW,
+		Height:     canvasH,
 		Chapters:   chapters,
 	}, nil
 }
 
-func encodeIntroSegment(ctx context.Context, ffmpegPath, pngPath, outPath string, dur time.Duration, fps int) error {
+func encodeIntroSegment(ctx context.Context, ffmpegPath, pngPath, outPath string, dur time.Duration, fps, crf int, fadeIn, fadeOut bool, fadeColorHex string) error {
+	if fadeColorHex == "" {
+		fadeColorHex = "#0b1120"
+	}
 	sec := fmt.Sprintf("%.3f", dur.Seconds())
+	vf := fmt.Sprintf("fps=%d", fps)
+	if dur >= 600*time.Millisecond {
+		fadeD := 0.24
+		if fadeIn {
+			vf += fmt.Sprintf(",fade=t=in:st=0:d=%.2f:color=%s", fadeD, fadeColorHex)
+		}
+		if fadeOut {
+			fadeOutSt := dur.Seconds() - fadeD
+			if fadeOutSt < fadeD {
+				fadeOutSt = fadeD
+			}
+			vf += fmt.Sprintf(",fade=t=out:st=%.3f:d=%.2f:color=%s", fadeOutSt, fadeD, fadeColorHex)
+		}
+	}
+	vf += ",format=yuv420p"
+
 	return runFFmpeg(
 		ctx,
 		ffmpegPath,
@@ -493,10 +658,10 @@ func encodeIntroSegment(ctx context.Context, ffmpegPath, pngPath, outPath string
 		"-loop", "1",
 		"-t", sec,
 		"-i", pngPath,
-		"-vf", fmt.Sprintf("fps=%d,format=yuv420p", fps),
+		"-vf", vf,
 		"-c:v", "libx264",
 		"-preset", "veryfast",
-		"-crf", "23",
+		"-crf", fmt.Sprintf("%d", crf),
 		"-pix_fmt", "yuv420p",
 		"-r", fmt.Sprintf("%d", fps),
 		outPath,
@@ -507,8 +672,13 @@ func decorateClip(
 	ctx context.Context,
 	ffmpegPath, reelWork, prefix string,
 	clip loadedClip,
-	targetW, targetH, fps int,
-	role, workflowID, title, outPath string,
+	targetW, targetH, canvasW, canvasH int,
+	cfg composeConfig,
+	reelTheme Theme,
+	rt ResolvedTheme,
+	role, workflowID, title string,
+	fadeIn, fadeOut bool,
+	outPath string,
 ) error {
 	// Normalize steps sorted by OffsetMS.
 	var steps []StepCaption
@@ -526,49 +696,85 @@ func decorateClip(
 		return steps[i].OffsetMS < steps[j].OffsetMS
 	})
 
-	// Render base overlay bar (used when no step caption is active).
-	baseBarImg, err := RenderOverlayBar(targetW, targetH, role, workflowID, title, "")
-	if err != nil {
-		return err
+	inputs := []string{"-y", "-i", clip.videoPath}
+	nextInputIdx := 1
+
+	var filter strings.Builder
+
+	padColorHex := rt.PadColorHex
+	if padColorHex == "" {
+		padColorHex = "#0f172a"
 	}
-	baseBarPNG := filepath.Join(reelWork, prefix+"_bar_base.png")
-	if err := WritePNG(baseBarPNG, baseBarImg); err != nil {
-		return err
+	fadeColorHex := rt.FadeColorHex
+	if fadeColorHex == "" {
+		fadeColorHex = "#0b1120"
 	}
 
-	inputs := []string{"-y", "-i", clip.videoPath, "-i", baseBarPNG}
-	stepPNGs := make([]string, len(steps))
-	for i, st := range steps {
-		barImg, err := RenderOverlayBar(targetW, targetH, role, workflowID, title, st.Caption)
+	// Base video stream [v0]: either framed inside showcase device/window frame or full-bleed.
+	if cfg.browserFrame {
+		frameW, frameH, vpX, vpY, vpW, vpH := BrowserFrameLayoutWithTheme(targetW, targetH, reelTheme)
+		canvasW, canvasH = frameW, frameH
+		frameTitle := rt.BrandURL
+		if frameTitle == "" {
+			frameTitle = title
+			if workflowID != "" && frameTitle != "" && !strings.HasPrefix(frameTitle, workflowID) {
+				frameTitle = workflowID + " \u00b7 " + frameTitle
+			}
+		}
+		frameImg, err := RenderBrowserFrameWithTheme(canvasW, canvasH, vpX, vpY, vpW, vpH, role, frameTitle, reelTheme)
 		if err != nil {
 			return err
 		}
-		p := filepath.Join(reelWork, fmt.Sprintf("%s_bar_step_%02d.png", prefix, i))
-		if err := WritePNG(p, barImg); err != nil {
+		framePNG := filepath.Join(reelWork, prefix+"_frame.png")
+		if err := WritePNG(framePNG, frameImg); err != nil {
 			return err
 		}
-		stepPNGs[i] = p
-		inputs = append(inputs, "-i", p)
+		fgImg, err := RenderBrowserFrameForegroundWithTheme(frameImg, vpX, vpY, vpW, vpH, reelTheme)
+		if err != nil {
+			return err
+		}
+		fgPNG := filepath.Join(reelWork, prefix+"_frame_fg.png")
+		if err := WritePNG(fgPNG, fgImg); err != nil {
+			return err
+		}
+		frameIdx := nextInputIdx
+		nextInputIdx++
+		inputs = append(inputs, "-loop", "1", "-i", framePNG)
+		fgIdx := nextInputIdx
+		nextInputIdx++
+		inputs = append(inputs, "-i", fgPNG)
+		fmt.Fprintf(&filter,
+			"[0:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=%s,setsar=1,fps=%d[vscaled];[%d:v][vscaled]overlay=%d:%d:shortest=1[vframed];[vframed][%d:v]overlay=0:0[v0]",
+			vpW, vpH, vpW, vpH, padColorHex, cfg.fps, frameIdx, vpX, vpY, fgIdx,
+		)
+	} else {
+		fmt.Fprintf(&filter,
+			"[0:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=%s,setsar=1,fps=%d[v0]",
+			canvasW, canvasH, canvasW, canvasH, padColorHex, cfg.fps,
+		)
 	}
 
-	// Build filter_complex graph:
-	// Normalize input video to exact targetW x targetH and fps, then overlay
-	// base bar before the first step (or always if no steps) and each step bar
-	// over its active [start, end) window with zero double-blending.
-	var filter strings.Builder
-	fmt.Fprintf(&filter, "[0:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#0f172a,setsar=1,fps=%d[v0];", targetW, targetH, targetW, targetH, fps)
-
 	curLabel := "v0"
-	if len(steps) == 0 {
-		fmt.Fprintf(&filter, "[%s][1:v]overlay=0:0[vout]", curLabel)
-	} else {
-		firstStart := float64(steps[0].OffsetMS) / 1000.0
-		if firstStart > 0.001 {
-			fmt.Fprintf(&filter, "[%s][1:v]overlay=0:0:enable='lt(t,%.3f)'[vbase];", curLabel, firstStart)
-			curLabel = "vbase"
-		}
-		clipEndSec := float64(clip.meta.DurationMS)/1000.0 + 10.0
+	clipEndSec := float64(clip.meta.DurationMS)/1000.0 + 10.0
+
+	switch cfg.overlay {
+	case "clean":
+		// Zero overlay bars or captions.
+	case "minimal":
+		// Floating minimal step pills only during active step windows.
 		for i, st := range steps {
+			pillImg, err := RenderMinimalStepOverlayWithTheme(canvasW, canvasH, role, st.Caption, reelTheme)
+			if err != nil {
+				return err
+			}
+			p := filepath.Join(reelWork, fmt.Sprintf("%s_min_step_%02d.png", prefix, i))
+			if err := WritePNG(p, pillImg); err != nil {
+				return err
+			}
+			inIdx := nextInputIdx
+			nextInputIdx++
+			inputs = append(inputs, "-i", p)
+
 			startSec := float64(st.OffsetMS) / 1000.0
 			endSec := clipEndSec
 			if i+1 < len(steps) {
@@ -579,27 +785,92 @@ func decorateClip(
 					endSec = startSec
 				}
 			}
-			inIdx := i + 2
 			nextLabel := fmt.Sprintf("vs%d", i)
-			if i == len(steps)-1 {
-				nextLabel = "vout"
-			}
-			fmt.Fprintf(&filter, "[%s][%d:v]overlay=0:0:enable='between(t,%.3f,%.3f)'[%s]", curLabel, inIdx, startSec, endSec, nextLabel)
-			if i < len(steps)-1 {
-				filter.WriteByte(';')
-			}
+			fmt.Fprintf(&filter, ";[%s][%d:v]overlay=0:0:enable='between(t,%.3f,%.3f)'[%s]", curLabel, inIdx, startSec, endSec, nextLabel)
 			curLabel = nextLabel
+		}
+	default: // "review"
+		baseBarImg, err := RenderOverlayBarWithTheme(canvasW, canvasH, role, workflowID, title, "", reelTheme)
+		if err != nil {
+			return err
+		}
+		baseBarPNG := filepath.Join(reelWork, prefix+"_bar_base.png")
+		if err := WritePNG(baseBarPNG, baseBarImg); err != nil {
+			return err
+		}
+		baseIdx := nextInputIdx
+		nextInputIdx++
+		inputs = append(inputs, "-i", baseBarPNG)
+
+		if len(steps) == 0 {
+			fmt.Fprintf(&filter, ";[%s][%d:v]overlay=0:0[vbar]", curLabel, baseIdx)
+			curLabel = "vbar"
+		} else {
+			firstStart := float64(steps[0].OffsetMS) / 1000.0
+			if firstStart > 0.001 {
+				fmt.Fprintf(&filter, ";[%s][%d:v]overlay=0:0:enable='lt(t,%.3f)'[vbase]", curLabel, baseIdx, firstStart)
+				curLabel = "vbase"
+			}
+			for i, st := range steps {
+				barImg, err := RenderOverlayBarWithTheme(canvasW, canvasH, role, workflowID, title, st.Caption, reelTheme)
+				if err != nil {
+					return err
+				}
+				p := filepath.Join(reelWork, fmt.Sprintf("%s_bar_step_%02d.png", prefix, i))
+				if err := WritePNG(p, barImg); err != nil {
+					return err
+				}
+				inIdx := nextInputIdx
+				nextInputIdx++
+				inputs = append(inputs, "-i", p)
+
+				startSec := float64(st.OffsetMS) / 1000.0
+				endSec := clipEndSec
+				if i+1 < len(steps) {
+					nextSec := float64(steps[i+1].OffsetMS) / 1000.0
+					if nextSec > startSec {
+						endSec = nextSec - 0.001
+					} else {
+						endSec = startSec
+					}
+				}
+				nextLabel := fmt.Sprintf("vs%d", i)
+				fmt.Fprintf(&filter, ";[%s][%d:v]overlay=0:0:enable='between(t,%.3f,%.3f)'[%s]", curLabel, inIdx, startSec, endSec, nextLabel)
+				curLabel = nextLabel
+			}
+		}
+	}
+
+	// Optional subtle theme-matched fade-in / fade-out transitions between segments.
+	clipDurSec := float64(clip.meta.DurationMS) / 1000.0
+	if (fadeIn || fadeOut) && clipDurSec >= 0.90 {
+		var fades []string
+		fadeInD := 0.22
+		fadeOutD := 0.24
+		if fadeIn {
+			fades = append(fades, fmt.Sprintf("fade=t=in:st=0:d=%.2f:color=%s", fadeInD, fadeColorHex))
+		}
+		if fadeOut {
+			fadeOutSt := clipDurSec - fadeOutD
+			if fadeOutSt < fadeInD {
+				fadeOutSt = fadeInD
+			}
+			fades = append(fades, fmt.Sprintf("fade=t=out:st=%.3f:d=%.2f:color=%s", fadeOutSt, fadeOutD, fadeColorHex))
+		}
+		if len(fades) > 0 {
+			fmt.Fprintf(&filter, ";[%s]%s[vout]", curLabel, strings.Join(fades, ","))
+			curLabel = "vout"
 		}
 	}
 
 	args := append(inputs,
 		"-filter_complex", filter.String(),
-		"-map", "[vout]",
+		"-map", "["+curLabel+"]",
 		"-c:v", "libx264",
 		"-preset", "veryfast",
-		"-crf", "23",
+		"-crf", fmt.Sprintf("%d", cfg.crf),
 		"-pix_fmt", "yuv420p",
-		"-r", fmt.Sprintf("%d", fps),
+		"-r", fmt.Sprintf("%d", cfg.fps),
 		outPath,
 	)
 	return runFFmpeg(ctx, ffmpegPath, args...)

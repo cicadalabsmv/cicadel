@@ -221,4 +221,98 @@ func TestNotesE2E(t *testing.T) {}
 	if !rep.OK || len(rep.Findings) != 0 {
 		t.Fatalf("expected clean strict check, got ok=%v findings=%+v", rep.OK, rep.Findings)
 	}
+	if rep.Backfill != nil {
+		t.Fatalf("expected nil Backfill on clean passing project, got %+v", rep.Backfill)
+	}
+}
+
+func TestCheckUnknownPartTargetMissingSpecGuidanceAndBackfillFooter(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, "apps/checkout/views.go", `package checkout
+
+import "net/http"
+
+// cicadel:workflow CHECKOUT-01 role=customer
+// As a customer, I want to complete checkout so that my order ships.
+func HandleStart(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+// cicadel:workflow-part MISSING-99 step="orphan"
+func HandleOrphanPart(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+// cicadel:workflow-part bad-part-id step="invalid"
+func HandleBadPartID(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func HandleExtra(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+`)
+	writeProjectFile(t, root, "apps/checkout/urls.go", `package checkout
+
+import "github.com/cicadalabsmv/cicadel/pkg/urls"
+
+func Routes() []urls.Route {
+	return []urls.Route{
+		urls.Path("GET", "/checkout", "checkout:start", HandleStart),
+		urls.Path("POST", "/checkout/orphan", "checkout:orphan", HandleOrphanPart),
+		urls.Path("POST", "/checkout/bad", "checkout:bad", HandleBadPartID),
+		urls.Path("GET", "/checkout/extra", "checkout:extra", HandleExtra),
+	}
+}
+`)
+
+	rep, err := Check(CheckOptions{Dir: root, Strict: false, CheckDocs: true})
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if rep.OK {
+		t.Fatal("expected check to fail in non-strict mode when unknown_part_target / invalid_id errors exist")
+	}
+
+	var foundUnknownPart, foundBadPartID, foundMissingSpec bool
+	for _, f := range rep.Findings {
+		switch f.Code {
+		case CodeUnknownPartTarget:
+			if f.Severity != SeverityError || f.WorkflowID != "MISSING-99" {
+				t.Errorf("unexpected unknown_part_target finding: %+v", f)
+			}
+			foundUnknownPart = true
+		case CodeInvalidID:
+			if f.Severity != SeverityError || f.WorkflowID != "bad-part-id" {
+				t.Errorf("unexpected invalid_id finding: %+v", f)
+			}
+			foundBadPartID = true
+		case CodeMissingSpec:
+			foundMissingSpec = true
+			if !strings.Contains(f.Message, "HandleExtra") || !strings.Contains(f.Message, "apps/checkout/views.go:") {
+				t.Errorf("missing_spec message should include view symbol and handler file:line, got: %q", f.Message)
+			}
+			for _, wantHint := range []string{"cicadel:workflow", "cicadel:workflow-part", "urls.WithWorkflowPart", "cicadel:workflow-internal", "urls.InternalRoute"} {
+				if !strings.Contains(f.FixHint, wantHint) {
+					t.Errorf("missing_spec FixHint missing %q: %q", wantHint, f.FixHint)
+				}
+			}
+		}
+	}
+	if !foundUnknownPart || !foundBadPartID || !foundMissingSpec {
+		t.Fatalf("missing expected findings: unknownPart=%v badPartID=%v missingSpec=%v all=%+v", foundUnknownPart, foundBadPartID, foundMissingSpec, rep.Findings)
+	}
+
+	if rep.Backfill == nil || rep.Backfill.UnconnectedViews != 1 || rep.Backfill.Command != "cicadel workflows backfill" {
+		t.Fatalf("unexpected CheckReport.Backfill: %+v", rep.Backfill)
+	}
+
+	var buf bytes.Buffer
+	if err := FormatCheckText(&buf, rep); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "backfill:") || !strings.Contains(out, "cicadel workflows backfill") {
+		t.Fatalf("expected backfill guidance footer in FormatCheckText:\n%s", out)
+	}
 }

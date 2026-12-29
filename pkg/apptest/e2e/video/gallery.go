@@ -203,16 +203,45 @@ video {
 }
 .player-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 12px 16px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: rgba(30, 41, 59, 0.45);
 }
-.nav-btns { display: flex; gap: 8px; }
+.nav-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.control-right { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.speed-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.speed-btn {
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.speed-btn:hover { color: var(--ink); background: rgba(148, 163, 184, 0.12); }
+.speed-btn.active {
+  background: var(--accent-soft);
+  color: #e0e7ff;
+}
 .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 7px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -220,6 +249,7 @@ video {
   color: var(--ink);
   font-size: 0.85rem;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
 }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
@@ -369,8 +399,19 @@ video {
         <div class="nav-btns">
           <button type="button" class="btn" id="prev-chapter">Previous Chapter</button>
           <button type="button" class="btn" id="next-chapter">Next Chapter</button>
+          <a class="btn" id="download-mp4" download>Download MP4</a>
         </div>
-        <div class="summary" id="active-progress"></div>
+        <div class="control-right">
+          <div class="speed-group" id="speed-controls" role="group" aria-label="Playback speed">
+            <button type="button" class="speed-btn" data-rate="0.5">0.5x</button>
+            <button type="button" class="speed-btn" data-rate="0.75">0.75x</button>
+            <button type="button" class="speed-btn active" data-rate="1">1x</button>
+            <button type="button" class="speed-btn" data-rate="1.25">1.25x</button>
+            <button type="button" class="speed-btn" data-rate="1.5">1.5x</button>
+            <button type="button" class="speed-btn" data-rate="2">2x</button>
+          </div>
+          <div class="summary" id="active-progress"></div>
+        </div>
       </div>
       <div class="chapter-detail">
         <h2 id="active-title"></h2>
@@ -403,6 +444,8 @@ video {
   const chapterListEl = document.getElementById('chapter-list');
   const prevBtn = document.getElementById('prev-chapter');
   const nextBtn = document.getElementById('next-chapter');
+  const downloadEl = document.getElementById('download-mp4');
+  const speedControlsEl = document.getElementById('speed-controls');
   const progressEl = document.getElementById('active-progress');
   const titleEl = document.getElementById('active-title');
   const storyEl = document.getElementById('active-story');
@@ -413,6 +456,17 @@ video {
 
   let currentReelIdx = 0;
   let currentChapterIdx = 0;
+  let currentPlaybackRate = 1;
+
+  function applyPlaybackRate(rate) {
+    currentPlaybackRate = rate;
+    videoEl.playbackRate = rate;
+    if (speedControlsEl) {
+      Array.from(speedControlsEl.querySelectorAll('.speed-btn')).forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.rate) === rate);
+      });
+    }
+  }
 
   function fmtMS(ms) {
     const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
@@ -565,12 +619,53 @@ video {
     videoEl.poster = reel.poster_path || '';
     videoEl.src = reel.video_path || '';
     videoEl.load();
+    applyPlaybackRate(currentPlaybackRate);
+    if (downloadEl) {
+      downloadEl.href = reel.video_path || '#';
+      const fileName = (reel.video_path || 'reel.mp4').split('/').pop();
+      downloadEl.setAttribute('download', fileName);
+    }
     renderChapters(reel);
     renderActiveChapter(reel, 0);
   }
 
   prevBtn.addEventListener('click', () => seekToChapter(currentChapterIdx - 1, true));
   nextBtn.addEventListener('click', () => seekToChapter(currentChapterIdx + 1, true));
+
+  if (speedControlsEl) {
+    speedControlsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.speed-btn');
+      if (!btn) return;
+      const rate = Number(btn.dataset.rate);
+      if (rate > 0) applyPlaybackRate(rate);
+    });
+  }
+
+  videoEl.addEventListener('loadedmetadata', () => {
+    videoEl.playbackRate = currentPlaybackRate;
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) {
+      return;
+    }
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {});
+      } else {
+        videoEl.pause();
+      }
+    } else if (e.key === '[') {
+      e.preventDefault();
+      seekToChapter(currentChapterIdx - 1, true);
+    } else if (e.key === ']') {
+      e.preventDefault();
+      seekToChapter(currentChapterIdx + 1, true);
+    }
+  });
 
   videoEl.addEventListener('timeupdate', () => {
     const reel = reels[currentReelIdx];

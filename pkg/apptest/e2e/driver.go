@@ -89,3 +89,13 @@ type BrowserPage interface {
 	OnEvent(fn func(PageEvent)) (unsubscribe func())
 	Close() error
 }
+
+// MouseMover is an optional capability interface implemented by BrowserPage
+// backends that support smooth pointer movement and discrete press/release
+// events for realistic hover states and cursor choreography during video
+// recording. Drivers that do not implement MouseMover fall back to ClickAt.
+type MouseMover interface {
+	MoveMouse(ctx context.Context, x, y float64) error
+	MouseDown(ctx context.Context, x, y float64) error
+	MouseUp(ctx context.Context, x, y float64) error
+}

@@ -942,6 +942,10 @@ func URLs() []urls.Route {
 			Warnings  int `json:"warnings"`
 			Errors    int `json:"errors"`
 		} `json:"summary"`
+		Backfill *struct {
+			UnconnectedViews int    `json:"unconnected_views"`
+			Command          string `json:"command"`
+		} `json:"backfill"`
 		Videos *workflowVideosSummary `json:"videos"`
 	}
 	if err := json.Unmarshal([]byte(res.Content[0].Text), &payload); err != nil {
@@ -949,6 +953,9 @@ func URLs() []urls.Route {
 	}
 	if !payload.OK || payload.Strict || payload.Summary.Workflows != 1 || payload.Summary.Warnings == 0 {
 		t.Fatalf("unexpected non-strict workflow payload: %+v", payload)
+	}
+	if payload.Backfill == nil || payload.Backfill.UnconnectedViews != 1 || payload.Backfill.Command != "cicadel workflows backfill" {
+		t.Fatalf("unexpected backfill summary in cicadel_workflows: %+v", payload.Backfill)
 	}
 	if payload.Videos == nil || payload.Videos.TotalReels != 1 || payload.Videos.TotalChapters != 1 || payload.Videos.Reels[0].Chapters[0].WorkflowID != "ADMIN-01" || payload.Videos.Reels[0].Chapters[0].Steps != 1 {
 		t.Fatalf("unexpected video summary: %+v", payload.Videos)

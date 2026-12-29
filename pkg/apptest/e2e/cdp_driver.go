@@ -692,6 +692,8 @@ func (p *cdpPage) Evaluate(ctx context.Context, expression string, out any) erro
 	return nil
 }
 
+var _ MouseMover = (*cdpPage)(nil)
+
 func (p *cdpPage) ClickAt(ctx context.Context, x, y float64) error {
 	for _, typ := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
 		args := cdpParams{
@@ -708,6 +710,36 @@ func (p *cdpPage) ClickAt(ctx context.Context, x, y float64) error {
 		}
 	}
 	return nil
+}
+
+func (p *cdpPage) MoveMouse(ctx context.Context, x, y float64) error {
+	return p.call(ctx, "Input.dispatchMouseEvent", cdpParams{
+		"type": "mouseMoved",
+		"x":    x,
+		"y":    y,
+	}, nil)
+}
+
+func (p *cdpPage) MouseDown(ctx context.Context, x, y float64) error {
+	return p.call(ctx, "Input.dispatchMouseEvent", cdpParams{
+		"type":       "mousePressed",
+		"x":          x,
+		"y":          y,
+		"button":     "left",
+		"buttons":    1,
+		"clickCount": 1,
+	}, nil)
+}
+
+func (p *cdpPage) MouseUp(ctx context.Context, x, y float64) error {
+	return p.call(ctx, "Input.dispatchMouseEvent", cdpParams{
+		"type":       "mouseReleased",
+		"x":          x,
+		"y":          y,
+		"button":     "left",
+		"buttons":    0,
+		"clickCount": 1,
+	}, nil)
 }
 
 func (p *cdpPage) InsertText(ctx context.Context, text string) error {
@@ -804,14 +836,10 @@ func (p *cdpPage) StartScreencast(ctx context.Context, fps int, onFrame func(Scr
 	p.recording = true
 	p.mu.Unlock()
 
-	everyNth := 1
-	if fps > 0 && fps < 15 {
-		everyNth = max(1, 30/fps)
-	}
 	return p.call(ctx, "Page.startScreencast", cdpParams{
 		"format":        "jpeg",
-		"quality":       85,
-		"everyNthFrame": everyNth,
+		"quality":       90,
+		"everyNthFrame": 1,
 	}, nil)
 }
 
