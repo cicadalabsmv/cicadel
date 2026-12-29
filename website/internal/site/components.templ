@@ -152,11 +152,11 @@ templ homeBody(p HomeProps) {
 	<div class="home">
 		<section class="hero" aria-labelledby="headline">
 			<div class="hero-copy">
-				<h1 id="headline">Django’s structure.<br/><span>Go’s speed.</span></h1>
-				<p class="lede">Cicadel is a full-stack Go web framework with Django’s app layout, a typed component-based UI system, recorded SQL migrations, authentication by default, a built-in admin, and PostgreSQL background jobs. It handles <a href="#benchmarks">6–8× the throughput</a> of vanilla Django.</p>
+				<h1 id="headline">Django’s batteries.<br/><span>Go’s economics.</span></h1>
+				<p class="lede">More than a Django port—Cicadel brings <a href="#architecture">full-stack batteries</a> to typed Go in a single fast binary with a fraction of the hosting footprint. Ship with recorded SQL migrations, auth by default, zero-broker PostgreSQL River queues, and a workflow engine that turns browser E2E tests into chaptered review and launch videos across desktop and mobile. Handles <a href="#benchmarks">6–8× the throughput</a> of vanilla Django.</p>
 				<div class="actions">
 					<a class="button button-primary" href={ "/en/" + p.Version + "/intro/tutorial/" }>Start building <span aria-hidden="true">→</span></a>
-					<a class="button button-ghost" href="#architecture">Explore the stack</a>
+					<a class="button button-ghost" href="#workflow-review">See video-first review</a>
 				</div>
 			</div>
 			<figure class="ascii-scene" aria-hidden="true">
@@ -176,6 +176,34 @@ templ homeBody(p HomeProps) {
 				</div>
 			</figure>
 		</section>
+		<section class="band" id="workflow-review" aria-labelledby="review-title">
+			<div class="section-head">
+				<h2 id="review-title">Review agent work by watching, not clicking</h2>
+				<a class="section-link" href={ p.WorkflowsURL }>Workflows &amp; browser E2E <span aria-hidden="true">→</span></a>
+			</div>
+			<p class="review-lede">Instead of booting the server and clicking through every role and viewport on the first five agent iterations, declare workflow specs beside your routes and let Cicadel’s pure-Go browser E2E engine record per-role chaptered review videos across desktop and mobile. Watch the reel, ask for tweaks, and once approved, render branded launch videos from the exact same tests.</p>
+			<div class="review-steps">
+				<div class="review-step">
+					<h3><span class="step-num" aria-hidden="true">01</span>Enforce per-role specs</h3>
+					<p>Attach <code>{ "// cicadel:workflow" }</code> stories and deny boundaries directly to routes and <code>views.Resource</code> handlers. <code>cicadel workflows check --strict</code> verifies RBAC parity, generates <code>{ "agentdocs/workflows/{role}.md" }</code> catalogs, and ensures every workflow has a linked browser E2E test.</p>
+				</div>
+				<div class="review-step">
+					<h3><span class="step-num" aria-hidden="true">02</span>Watch chaptered review reels</h3>
+					<p>The pure-Go Chromium CDP engine records isolated per-role sessions across desktop (<code>macos</code>) and mobile (<code>iphone</code>, <code>pixel</code>) viewports—with smooth cursor choreography, click ripples, progressive typing, native <code>&lt;select&gt;</code> rendering, and automatic runtime health &amp; CSRF checks.</p>
+				</div>
+				<div class="review-step">
+					<h3><span class="step-num" aria-hidden="true">03</span>Export branded launch videos</h3>
+					<p>Review agent output at high speed, iterate rapidly, and run the exact same E2E suite in showcase mode with custom themes, device frames (<code>macos</code>, <code>minimal</code>, <code>iphone</code>, <code>pixel</code>), brand headers, and fonts—proving responsive design while doubling as marketing material.</p>
+				</div>
+			</div>
+			<div class="review-cli" aria-label="Workflow review and showcase video CLI commands">
+				<div class="review-cli-head">
+					<span>Terminal — workflow review &amp; showcase export</span>
+					<a href={ p.WorkflowsURL }>Read the full CLI reference <span aria-hidden="true">→</span></a>
+				</div>
+				<pre><code>{ reviewCLICommands() }</code></pre>
+			</div>
+		</section>
 		<section class="band" id="quickstart" aria-labelledby="notes-title">
 			<div class="section-head">
 				<h2 id="notes-title">How a Cicadel app works</h2>
@@ -193,25 +221,25 @@ templ homeBody(p HomeProps) {
 						if step.ID == "structure" {
 							@trustedHTML(p.MigrationBlock)
 							<div class="caption">
-								<p>Models, views, and SQL migrations live together in one reusable app. Schema changes are tracked as reviewable SQL files and work across both PostgreSQL and SQLite.</p>
+								<p>Models, views, and SQL migrations live together in one reusable app. Schema changes are tracked as reviewable SQL files and run across both PostgreSQL and pure-Go SQLite.</p>
 								<a href={ "/en/" + p.Version + "/topics/migrations/" }>Recorded migrations <span aria-hidden="true">→</span></a>
 							</div>
 						} else {
 							<div class="output">
 								if step.ID == "jobs" {
-									<h3>Atomic writes and job delivery</h3>
+									<h3>Atomic writes and zero-broker queues</h3>
 									<p>Your database write and job insert commit in the same PostgreSQL transaction, so a rolled-back write never leaves an orphaned job behind.</p>
-									<p>Register a River worker on <code>App.Jobs</code> to process queued work right after commit without running a separate broker.</p>
+									<p>Register a River worker on <code>App.Jobs</code> to process queued work in-process right after commit—no Redis, RabbitMQ, or Celery broker required.</p>
 									<a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Configure River workers <span aria-hidden="true">→</span></a>
 								} else if step.ID == "ui" {
 									<h3>Component-based UI in Go</h3>
-									<p>You build compile-checked <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>pkg/ui/kit</code>, then update parts of the page with <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>.</p>
+									<p>Build compile-checked <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>pkg/ui/kit</code>, then update parts of the page with <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>.</p>
 									<p>Stream live updates over Server-Sent Events with <code>response.SSE</code>, or opt into React islands with <code>"use client"</code> when you need client-side state.</p>
 									<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>Build a component <span aria-hidden="true">→</span></a>
 								} else {
-									<h3>Test the real stack in <code>go test</code></h3>
-									<p><code>apptest</code> starts your real router, middleware, migrations, and session auth so you can verify CSRF checks, permissions, and redirects without mocks.</p>
-									<p>Tests run against temporary SQLite files by default, and they run the same suite against PostgreSQL when <code>CICADEL_TEST_DATABASE_URL</code> is set.</p>
+									<h3>Real stack tests &amp; browser E2E</h3>
+									<p><code>apptest</code> starts your real router, middleware, migrations, and session auth on isolated SQLite files by default—and runs the exact same suite against PostgreSQL when <code>CICADEL_TEST_DATABASE_URL</code> is set.</p>
+									<p>Link <code>{ "// cicadel:e2e" }</code> browser tests to exercise every role in headless Chrome and record chaptered review reels automatically.</p>
 									<a href={ "/en/" + p.Version + "/topics/testing/" }>Write app tests <span aria-hidden="true">→</span></a>
 								}
 							</div>
@@ -224,30 +252,30 @@ templ homeBody(p HomeProps) {
 			<h2 id="stack-title">Built into Cicadel</h2>
 			<div class="features">
 				<article>
-					<h3><a href={ "/en/" + p.Version + "/topics/migrations/" }>App structure &amp; recorded migrations <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Organize features into reusable apps with their own models, views, and routes. You query with GORM at runtime and manage schema changes through reviewable SQL files via <code>contrib/migrations</code>.</p>
+					<h3><a href={ "/en/" + p.Version + "/topics/migrations/" }>Django structure, Go hosting economics <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Organize features into reusable apps with typed Go models, GORM at runtime, and reviewable SQL migrations via <code>contrib/migrations</code>. Everything compiles into a single fast binary with a fraction of Python’s memory and server footprint.</p>
 				</article>
 				<article>
-					<h3><a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Transactional PostgreSQL jobs &amp; queues <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Built-in River queues store jobs in PostgreSQL alongside your tables so writes and enqueues commit atomically. Workers run in the same binary with no Redis or Celery broker to operate.</p>
+					<h3><a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Zero-broker PostgreSQL River queues <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Built-in River queues store background jobs in PostgreSQL alongside your tables so writes and enqueues commit atomically. Workers run in the same binary with zero Redis or Celery infrastructure to deploy or pay for.</p>
 				</article>
 				<article>
-					<h3><a href={ "/en/" + p.Version + "/topics/component-ui/" }>Component-based, reactive UI <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Compose typed <code>.templ</code> or server TSX components with Tailwind v4, <code>pkg/ui/kit</code>, and <a href={ "/en/" + p.Version + "/howto/design/" }>built-in UI design guidelines</a>. Swap fragments with <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>, stream SSE, or add React islands with <code>"use client"</code>.</p>
+					<h3><a href={ "/en/" + p.Version + "/topics/component-ui/" }>Typed reactive UI &amp; static export <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Compose compile-checked <code>.templ</code> or server TSX components with Tailwind v4, <code>pkg/ui/kit</code>, and <a href={ "/en/" + p.Version + "/howto/design/" }>built-in UI design guidelines</a>. Add <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>, SSE, or React islands—or freeze routes into static sites with <code>contrib/staticsite</code>.</p>
 				</article>
 				<article>
-					<h3><a href={ "/en/" + p.Version + "/ref/api/" }>Auth by default, built-in admin &amp; APIs <span class="arrow" aria-hidden="true">↗</span></a></h3>
-					<p>Routes require sign-in by default through <a href={ "/en/" + p.Version + "/topics/authentication/" }><code>LoginRequiredMiddleware</code></a>, and public routes opt out explicitly with <code>urls.LoginNotRequired</code>. Argon2id passwords, OIDC, CSRF protection, a built-in admin, typed JSON APIs, and <a href={ "/en/" + p.Version + "/topics/testing/" }><code>apptest</code></a> are all included.</p>
+					<h3><a href={ "/en/" + p.Version + "/ref/api/" }>Secure defaults, admin &amp; agentic E2E <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Routes fail closed behind <a href={ "/en/" + p.Version + "/topics/authentication/" }><code>LoginRequiredMiddleware</code></a> with explicit <code>urls.LoginNotRequired</code> opt-outs, Argon2id passwords, OIDC, CSRF checks, built-in admin, typed JSON APIs, <a href={ "/en/" + p.Version + "/topics/testing/" }><code>apptest</code></a>, and pure-Go <a href={ p.WorkflowsURL }>workflow E2E video reels</a>.</p>
 				</article>
 			</div>
-			<p class="scope-note">PostgreSQL and pure-Go SQLite share the same portable application APIs. River queues and full-text <code>pgsearch</code> require PostgreSQL.</p>
+			<p class="scope-note">PostgreSQL and pure-Go SQLite share the same portable application APIs and migration workflow. Transactional River queues and full-text <code>pgsearch</code> require PostgreSQL.</p>
 		</section>
 		<section class="band performance" id="benchmarks" aria-labelledby="bench-title">
 			<div class="section-head">
 				<h2 id="bench-title">Cicadel vs. vanilla Django</h2>
 				<a class="section-link" href={ "/en/" + p.Version + "/howto/benchmarks/#speed-benchmark" }>Full methodology <span aria-hidden="true">→</span></a>
 			</div>
-			<p class="bench-summary">These numbers measure peak 10-second JSON API throughput (higher is better) on 1 vCPU with PostgreSQL 18.4 and offset pagination, with zero errors across more than 5.14 million requests.</p>
+			<p class="bench-summary">Higher throughput on a single vCPU translates directly into smaller servers and lower hosting bills. These numbers measure peak 10-second JSON API throughput on 1 vCPU with PostgreSQL 18.4 and offset pagination, with zero errors across more than 5.14 million requests.</p>
 			<table aria-label="Requests per second and p95 latency in milliseconds">
 				<thead>
 					<tr>
@@ -284,6 +312,10 @@ templ homeBody(p HomeProps) {
 					<strong class="path-title"><span>Build your first app</span><span class="path-arrow" aria-hidden="true">→</span></strong>
 					<span class="path-desc">Scaffold a project, run a migration, and serve a route.</span>
 				</a>
+				<a href={ p.WorkflowsURL }>
+					<strong class="path-title"><span>Workflows &amp; video E2E</span><span class="path-arrow" aria-hidden="true">→</span></strong>
+					<span class="path-desc">Enforce per-role specs, record desktop &amp; mobile review reels, and export showcase videos.</span>
+				</a>
 				<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>
 					<strong class="path-title"><span>Build typed components</span><span class="path-arrow" aria-hidden="true">→</span></strong>
 					<span class="path-desc">Create <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>ui/kit</code>.</span>
@@ -291,10 +323,6 @@ templ homeBody(p HomeProps) {
 				<a href={ "/en/" + p.Version + "/ref/api/" }>
 					<strong class="path-title"><span>Browse the API reference</span><span class="path-arrow" aria-hidden="true">→</span></strong>
 					<span class="path-desc">Look up core packages, CLI commands, and runtime contracts.</span>
-				</a>
-				<a href={ "/en/" + p.Version + "/howto/benchmarks/#speed-benchmark" }>
-					<strong class="path-title"><span>Inspect the benchmarks</span><span class="path-arrow" aria-hidden="true">→</span></strong>
-					<span class="path-desc">Compare seven frameworks on throughput, latency, and boilerplate.</span>
 				</a>
 			</div>
 		</section>

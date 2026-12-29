@@ -19,6 +19,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/inspectdb"
 	"github.com/cicadalabsmv/cicadel/pkg/settings"
 	"github.com/cicadalabsmv/cicadel/pkg/urls"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 	"golang.org/x/mod/modfile"
 )
 
@@ -49,6 +50,7 @@ type RouteReport struct {
 	App              string            `json:"app"`
 	Parameters       []urls.RouteParam `json:"parameters,omitempty"`
 	LoginNotRequired bool              `json:"login_not_required,omitempty"`
+	Workflow         *workflows.Spec   `json:"workflow,omitempty"`
 }
 
 // AppMigrationStatus describes recorded and optional live migration state for one app.
@@ -253,6 +255,13 @@ func (m Manager) routes(_ context.Context, args []string, output io.Writer) erro
 		if r.LoginNotRequired {
 			extra += " login_not_required"
 		}
+		if r.Workflow != nil {
+			if r.Workflow.ID != "" {
+				extra += " workflow=" + r.Workflow.ID
+			} else if r.Workflow.Internal {
+				extra += " workflow=internal"
+			}
+		}
 		if _, err := fmt.Fprintf(output, "%-6s %-35s name=%s app=%s%s\n", r.Method, r.Path, r.Name, appLabel, extra); err != nil {
 			return err
 		}
@@ -302,6 +311,7 @@ func (m Manager) collectRoutes(appFilter string) ([]RouteReport, error) {
 			App:              owner,
 			Parameters:       urls.ParseParams(r.Path),
 			LoginNotRequired: r.LoginNotRequired,
+			Workflow:         r.Workflow,
 		})
 	}
 	return routes, nil

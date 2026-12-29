@@ -72,6 +72,11 @@
         "slug": "testing"
       },
       {
+        "source": "docs/workflows-and-e2e.md",
+        "title": "Workflows and browser E2E",
+        "slug": "workflows-and-e2e"
+      },
+      {
         "source": "docs/extensions.md",
         "title": "Extensions",
         "slug": "extensions"

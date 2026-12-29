@@ -24,17 +24,21 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/settings"
 	"github.com/cicadalabsmv/cicadel/pkg/ui"
 	"github.com/cicadalabsmv/cicadel/pkg/uic"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
+	"golang.org/x/mod/modfile"
 )
 
 // Options configures a closed-loop verify run.
 type Options struct {
-	Dir       string
-	Fast      bool
-	CheckOnly bool
-	Deploy    bool
-	SkipDB    bool
-	Strict    bool
-	Tests     []string
+	Dir             string
+	Fast            bool
+	CheckOnly       bool
+	Deploy          bool
+	SkipDB          bool
+	Strict          bool
+	StrictWorkflows bool
+	E2E             bool
+	Tests           []string
 }
 
 // Stage reports the outcome and duration of one verification step.
@@ -136,7 +140,49 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		}
 	}
 
-	// Stage 3: compile_vet
+	// Stage 3: workflow_specs (static check, runs in --fast and --check-only too)
+	start = time.Now()
+	wfRep, wfErr := workflows.Check(workflows.CheckOptions{
+		Dir:       absDir,
+		Strict:    opts.Strict || opts.StrictWorkflows || envBool("CICADEL_WORKFLOW_STRICT"),
+		CheckDocs: true,
+	})
+	if wfErr != nil {
+		recordStage("workflow_specs", "failed", start)
+		addDiag(Diagnostic{
+			Stage:    "workflow_specs",
+			Code:     "workflow:check_failed",
+			Severity: "error",
+			Message:  wfErr.Error(),
+			Command:  "cicadel workflows check",
+		})
+	} else {
+		for _, f := range wfRep.Findings {
+			addDiag(Diagnostic{
+				Stage:    "workflow_specs",
+				Code:     f.Code,
+				Severity: f.Severity,
+				File:     f.File,
+				Line:     f.Line,
+				Message:  f.Message,
+				FixHint:  f.FixHint,
+				Command:  f.Command,
+			})
+		}
+		status := "ok"
+		if !wfRep.OK {
+			status = "failed"
+			report.OK = false
+		}
+		report.Stages = append(report.Stages, Stage{
+			Name:       "workflow_specs",
+			Status:     status,
+			DurationMS: time.Since(start).Milliseconds(),
+			Summary:    fmt.Sprintf("workflows=%d covered=%d", wfRep.Summary.Workflows, wfRep.Summary.CoverageFull),
+		})
+	}
+
+	// Stage 4: compile_vet
 	start = time.Now()
 	vetDiags, vetErr := runVet(ctx, absDir)
 	if vetErr != nil {
@@ -147,6 +193,9 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		recordStage("migrations_check", "skipped", time.Now())
 		recordStage("system_checks", "skipped", time.Now())
 		recordStage("tests", "skipped", time.Now())
+		if opts.E2E {
+			recordStage("e2e_tests", "skipped", time.Now())
+		}
 		return report, nil
 	}
 	recordStage("compile_vet", "ok", start)
@@ -214,7 +263,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		}
 	}
 
-	// Stage 6: tests
+	// Stage 7: tests
 	start = time.Now()
 	if opts.Fast {
 		recordStage("tests", "skipped", start)
@@ -238,6 +287,35 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		})
 		if status == "failed" {
 			report.OK = false
+		}
+	}
+
+	// Stage 8 (optional): e2e_tests
+	if opts.E2E {
+		start = time.Now()
+		if opts.Fast {
+			recordStage("e2e_tests", "skipped", start)
+		} else {
+			e2eDiags, stats, e2eFailed := runE2ETests(ctx, absDir, opts.Tests, opts.Strict)
+			for _, d := range e2eDiags {
+				addDiag(d)
+			}
+			status := "ok"
+			if e2eFailed {
+				status = "failed"
+			}
+			report.Stages = append(report.Stages, Stage{
+				Name:       "e2e_tests",
+				Status:     status,
+				DurationMS: time.Since(start).Milliseconds(),
+				Passed:     stats.Passed,
+				Failed:     stats.Failed,
+				Skipped:    stats.Skipped,
+				Summary:    stats.format(),
+			})
+			if status == "failed" {
+				report.OK = false
+			}
 		}
 	}
 
@@ -576,10 +654,41 @@ func runTests(ctx context.Context, dir string, targets []string, strict bool) ([
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
-	return analyzeTestOutput(stdout.Bytes(), stderr.Bytes(), targets, runErr, strict)
+	return analyzeTestOutputForStage("tests", stdout.Bytes(), stderr.Bytes(), targets, runErr, strict)
+}
+
+func runE2ETests(ctx context.Context, dir string, targets []string, strict bool) ([]Diagnostic, testSummary, bool) {
+	args := []string{"test", "-race", "-json"}
+	effectiveTargets := targets
+	if len(effectiveTargets) == 0 {
+		if dirExists(filepath.Join(dir, "e2e")) {
+			effectiveTargets = []string{"./e2e/..."}
+		} else {
+			args = append(args, "-run", "E2E|Workflow")
+			effectiveTargets = []string{"./..."}
+		}
+	}
+	args = append(args, effectiveTargets...)
+	cmd := goCommand(ctx, dir, args...)
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	cmd.Env = setEnvVar(cmd.Env, "CICADEL_E2E_VIDEO", "0")
+	if envEntry, ok := testDatabaseURLEnv(dir); ok {
+		cmd.Env = append(cmd.Env, envEntry)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	return analyzeTestOutputForStage("e2e_tests", stdout.Bytes(), stderr.Bytes(), effectiveTargets, runErr, strict)
 }
 
 func analyzeTestOutput(stdout, stderr []byte, targets []string, runErr error, strict bool) ([]Diagnostic, testSummary, bool) {
+	return analyzeTestOutputForStage("tests", stdout, stderr, targets, runErr, strict)
+}
+
+func analyzeTestOutputForStage(stage string, stdout, stderr []byte, targets []string, runErr error, strict bool) ([]Diagnostic, testSummary, bool) {
 	type testKey struct{ pkg, test string }
 	outputs := map[testKey][]string{}
 	buildOutput := map[string][]string{}
@@ -628,8 +737,8 @@ func analyzeTestOutput(stdout, stderr []byte, targets []string, runErr error, st
 		lines := outputs[k]
 		file, line, summary := summarizeTestFailure(lines)
 		diags = append(diags, Diagnostic{
-			Stage:    "tests",
-			Code:     "tests:failed",
+			Stage:    stage,
+			Code:     stage + ":failed",
 			Severity: "error",
 			File:     file,
 			Line:     line,
@@ -663,8 +772,8 @@ func analyzeTestOutput(stdout, stderr []byte, targets []string, runErr error, st
 			failed = true
 		}
 		diag := Diagnostic{
-			Stage:    "tests",
-			Code:     "tests:skipped",
+			Stage:    stage,
+			Code:     stage + ":skipped",
 			Severity: severity,
 			Message:  msg,
 		}
@@ -689,7 +798,7 @@ func analyzeTestOutput(stdout, stderr []byte, targets []string, runErr error, st
 			}
 			combined = strings.TrimSpace(strings.Join(parts, "\n"))
 		}
-		parsed := parseGoLines("tests", "tests:build_failed", combined)
+		parsed := parseGoLines(stage, stage+":build_failed", combined)
 		if len(parsed) > 0 {
 			diags = append(diags, parsed...)
 		} else {
@@ -697,8 +806,8 @@ func analyzeTestOutput(stdout, stderr []byte, targets []string, runErr error, st
 				combined = runErr.Error()
 			}
 			diags = append(diags, Diagnostic{
-				Stage:    "tests",
-				Code:     "tests:failed",
+				Stage:    stage,
+				Code:     stage + ":failed",
 				Severity: "error",
 				Message:  compactMessage(combined, 600),
 				Command:  "go test -race " + strings.Join(targets, " "),
@@ -767,15 +876,115 @@ func compactMessage(s string, maxRunes int) string {
 func goCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
-	if !fileExists(filepath.Join(dir, "go.work")) {
-		cmd.Env = append(os.Environ(), "GOWORK=off")
-	}
+	cmd.Env = applyGoWorkEnv(os.Environ(), dir)
 	return cmd
+}
+
+func applyGoWorkEnv(env []string, dir string) []string {
+	for _, entry := range env {
+		if k, v, ok := strings.Cut(entry, "="); ok && k == "GOWORK" && strings.TrimSpace(v) != "" {
+			return env
+		}
+	}
+	if coveredByGoWork(dir) {
+		return env
+	}
+	return setEnvVar(env, "GOWORK", "off")
+}
+
+func coveredByGoWork(dir string) bool {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	absDir = evalCleanPath(absDir)
+	modRoot := findGoModRoot(absDir)
+
+	for cur := absDir; ; {
+		workPath := filepath.Join(cur, "go.work")
+		data, err := os.ReadFile(workPath)
+		if err == nil {
+			wf, parseErr := modfile.ParseWork(workPath, data, nil)
+			if parseErr != nil {
+				return false
+			}
+			for _, u := range wf.Use {
+				useDir := u.Path
+				if !filepath.IsAbs(useDir) {
+					useDir = filepath.Join(cur, useDir)
+				}
+				useDir = evalCleanPath(useDir)
+				if modRoot != "" {
+					if useDir == modRoot {
+						return true
+					}
+				} else if isSameOrSubdirPath(useDir, absDir) {
+					return true
+				}
+			}
+			return false
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
+}
+
+func findGoModRoot(absDir string) string {
+	for cur := absDir; ; {
+		if fileExists(filepath.Join(cur, "go.mod")) {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+}
+
+func evalCleanPath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(p)
+}
+
+func isSameOrSubdirPath(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func envBool(key string) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func setEnvVar(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, prefix+value)
 }
 
 func relPath(absDir, path string) string {

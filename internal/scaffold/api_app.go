@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 )
 
 // AppWithAPI creates an app with one model-backed /api/v1/ resource and wires
@@ -125,6 +127,11 @@ client.Get(t,"/missing").Status(t,404).NotContains(t,"not_found")}
 			if err := os.WriteFile(applicationPath, formatted, 0644); err != nil {
 				return err
 			}
+		}
+	}
+	if info, statErr := os.Stat(workflows.DefaultOutDir(root)); statErr == nil && info.IsDir() {
+		if _, err := workflows.Generate(workflows.GenerateOptions{Dir: root}); err != nil {
+			return err
 		}
 	}
 	return nil

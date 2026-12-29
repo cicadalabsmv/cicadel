@@ -384,6 +384,30 @@ func TestTasksResource(t *testing.T) {
   optionally grant permissions with cleanup revocation, and sign the
   `*apptest.Client` in through `/accounts/login`.
 
+## Browser E2E testing and workflow specs
+
+For real-browser verification without Node.js, use `pkg/apptest/e2e`. It drives
+Cicadel's pinned headless Chrome over pure-Go CDP against an isolated ephemeral
+loopback server, providing multi-role contexts (`LoginAs`, `WithRoleContext`),
+auto-waiting strict semantic locators (`ByRole`, `ByLabel`, `ByText`,
+`ByTestID`, `page.Kit()`), automatic runtime and DOM health monitoring, and
+browser-level security assertions (`AssertPrivateNoStore`,
+`AssertAnonymousRedirects`, `AssertTenantIsolated`, `AssertRoleDeniedRoute`).
+
+```sh
+go tool cicadel e2e install
+go tool cicadel e2e test --race
+go tool cicadel e2e record
+go tool cicadel e2e gallery --serve
+```
+
+`cicadel e2e test` runs with `CICADEL_E2E_VIDEO=0` (0ms `Beat`, zero `ffmpeg`
+requirement). `cicadel e2e record` turns the same tests into chaptered per-role
+H.264 MP4 review reels and a static HTML gallery. See
+[workflow specs and browser E2E testing](workflows-and-e2e.md) for the full
+requirement spec contract, role catalog generator (`cicadel workflows`), and
+E2E API reference.
+
 ## Fixtures and side effects
 
 Keep domain fixture functions in `_test.go` files. Give them typed inputs and

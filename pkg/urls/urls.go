@@ -84,8 +84,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cicadalabsmv/cicadel/pkg/fields"
 	"github.com/cicadalabsmv/cicadel/internal/reqstate"
+	"github.com/cicadalabsmv/cicadel/pkg/fields"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 )
 
 // Route is one named route, or a fallback declared with NotFound or
@@ -95,17 +96,20 @@ type Route struct {
 	Handler            http.Handler
 	// LoginNotRequired opts this route out of global LoginRequiredMiddleware.
 	LoginNotRequired bool
+	// Workflow attaches optional requirement metadata to this route.
+	Workflow *workflows.Spec
 	// NoStatic marks this route as dynamic-only and excluded from static site export.
 	NoStatic bool
 }
 
 // RouteInfo describes a registered route for inspection.
 type RouteInfo struct {
-	Method           string `json:"method"`
-	Path             string `json:"path"`
-	Name             string `json:"name"`
-	LoginNotRequired bool   `json:"login_not_required,omitempty"`
-	NoStatic         bool   `json:"no_static,omitempty"`
+	Method           string          `json:"method"`
+	Path             string          `json:"path"`
+	Name             string          `json:"name"`
+	LoginNotRequired bool            `json:"login_not_required,omitempty"`
+	Workflow         *workflows.Spec `json:"workflow,omitempty"`
+	NoStatic         bool            `json:"no_static,omitempty"`
 }
 
 // RouteParam describes a named path parameter and its optional converter.
@@ -194,6 +198,7 @@ func Path(method, path, name string, h http.HandlerFunc) Route {
 // authentication when global LoginRequiredMiddleware is enabled.
 func LoginNotRequired(route Route) Route {
 	route.LoginNotRequired = true
+	route.Workflow = workflows.CloneSpec(route.Workflow)
 	return route
 }
 
@@ -203,14 +208,45 @@ func LoginNotRequiredRoutes(routes ...Route) []Route {
 	out := make([]Route, len(routes))
 	for i, r := range routes {
 		r.LoginNotRequired = true
+		r.Workflow = workflows.CloneSpec(r.Workflow)
 		out[i] = r
 	}
 	return out
 }
 
+// WithWorkflow attaches a workflow specification to route and returns the
+// updated Route.
+func WithWorkflow(route Route, spec workflows.Spec) Route {
+	cp := spec.Clone()
+	route.Workflow = &cp
+	return route
+}
+
+// WithWorkflowPart links route to an existing multi-view workflow identified by
+// workflowID, with an optional step description.
+func WithWorkflowPart(route Route, workflowID string, step ...string) Route {
+	spec := workflows.PartSpec(workflowID, step...)
+	route.Workflow = &spec
+	return route
+}
+
+// InternalRoute marks route as intentionally internal (not a user-facing
+// workflow) with an explanatory reason.
+func InternalRoute(route Route, reason string) Route {
+	var spec workflows.Spec
+	if route.Workflow != nil {
+		spec = route.Workflow.Clone()
+	}
+	spec.Internal = true
+	spec.InternalReason = reason
+	route.Workflow = &spec
+	return route
+}
+
 // NoStatic marks route as dynamic-only so static site exporters skip it.
 func NoStatic(route Route) Route {
 	route.NoStatic = true
+	route.Workflow = workflows.CloneSpec(route.Workflow)
 	return route
 }
 
@@ -220,6 +256,7 @@ func NoStaticRoutes(routes ...Route) []Route {
 	out := make([]Route, len(routes))
 	for i, r := range routes {
 		r.NoStatic = true
+		r.Workflow = workflows.CloneSpec(r.Workflow)
 		out[i] = r
 	}
 	return out
@@ -254,9 +291,9 @@ func MethodNotAllowed(path, name string, h http.HandlerFunc) Route {
 }
 
 // Include prefixes paths and qualifies names with namespace:name, preserving
-// route metadata such as LoginNotRequired and NoStatic. Fallback routes declared with
-// NotFound and MethodNotAllowed are prefixed the same way, so they scope to
-// the included group.
+// route metadata such as LoginNotRequired, Workflow, and NoStatic. Fallback
+// routes declared with NotFound and MethodNotAllowed are prefixed the same
+// way, so they scope to the included group.
 func Include(prefix, namespace string, routes ...Route) []Route {
 	out := make([]Route, len(routes))
 	for i, r := range routes {
@@ -264,6 +301,7 @@ func Include(prefix, namespace string, routes ...Route) []Route {
 		if namespace != "" {
 			r.Name = namespace + ":" + r.Name
 		}
+		r.Workflow = workflows.CloneSpec(r.Workflow)
 		out[i] = r
 	}
 	return out
@@ -494,6 +532,7 @@ func NewWith(opts Options, routes ...Route) (r *Router, err error) {
 			return nil, fmt.Errorf("route %q requires an HTTP method", route.Name)
 		}
 
+		route.Workflow = workflows.CloneSpec(route.Workflow)
 		compiled, compileErr := compileRoute(route, converters)
 		if compileErr != nil {
 			return nil, compileErr
@@ -507,7 +546,14 @@ func NewWith(opts Options, routes ...Route) (r *Router, err error) {
 		r.mux.Handle(pattern, handler)
 		r.named[route.Name] = compiled
 		r.byPattern[pattern] = compiled
-		r.order = append(r.order, RouteInfo{Method: route.Method, Path: route.Path, Name: route.Name, LoginNotRequired: route.LoginNotRequired, NoStatic: route.NoStatic})
+		r.order = append(r.order, RouteInfo{
+			Method:           route.Method,
+			Path:             route.Path,
+			Name:             route.Name,
+			LoginNotRequired: route.LoginNotRequired,
+			Workflow:         workflows.CloneSpec(route.Workflow),
+			NoStatic:         route.NoStatic,
+		})
 		registered = append(registered, compiled)
 	}
 	return r, nil
@@ -787,6 +833,7 @@ func (r *Router) Match(req *http.Request) (RouteInfo, bool) {
 		Path:             compiled.route.Path,
 		Name:             compiled.route.Name,
 		LoginNotRequired: compiled.route.LoginNotRequired,
+		Workflow:         workflows.CloneSpec(compiled.route.Workflow),
 		NoStatic:         compiled.route.NoStatic,
 	}, true
 }
@@ -794,7 +841,10 @@ func (r *Router) Match(req *http.Request) (RouteInfo, bool) {
 // Routes returns registered route metadata in registration order.
 func (r *Router) Routes() []RouteInfo {
 	out := make([]RouteInfo, len(r.order))
-	copy(out, r.order)
+	for i, info := range r.order {
+		info.Workflow = workflows.CloneSpec(info.Workflow)
+		out[i] = info
+	}
 	return out
 }
 

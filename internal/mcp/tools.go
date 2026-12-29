@@ -13,11 +13,13 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/cicadalabsmv/cicadel/pkg/codegen"
 	"github.com/cicadalabsmv/cicadel/internal/diagnostics"
 	"github.com/cicadalabsmv/cicadel/internal/docscli"
 	"github.com/cicadalabsmv/cicadel/internal/verify"
+	"github.com/cicadalabsmv/cicadel/pkg/apptest/e2e/video"
+	"github.com/cicadalabsmv/cicadel/pkg/codegen"
 	"github.com/cicadalabsmv/cicadel/pkg/uic"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 )
 
 // ToolDefinition describes an MCP tool and its JSON Schema input contract.
@@ -165,6 +167,17 @@ func (s *Server) registerTools() {
 				}, []string{"kind", "target"}),
 			},
 			handler: s.callGenerate,
+		},
+		{
+			def: ToolDefinition{
+				Name:        "cicadel_workflows",
+				Description: "Inspect discovered user-facing workflows, role coverage, RBAC/parity anomalies, generated Markdown catalog freshness, and optional recorded E2E video manifest summary (read-only).",
+				InputSchema: objectSchema(map[string]any{
+					"strict":    boolProp("Treat unannotated routes, missing E2E coverage, missing docs, and RBAC/parity anomalies as errors."),
+					"video_dir": stringProp("Optional project-relative directory containing recorded E2E videos and manifest.json (defaults to 'videos')."),
+				}, nil),
+			},
+			handler: s.callWorkflows,
 		},
 	}
 
@@ -520,6 +533,206 @@ func (s *Server) callGenerate(_ context.Context, rawArgs json.RawMessage) (CallT
 		return s.errorResult(fmt.Sprintf("cicadel_generate: %v", err)), nil
 	}
 	return s.textResult(string(encoded)), nil
+}
+
+type workflowVideosSummary struct {
+	VideoDir      string                `json:"video_dir"`
+	ManifestPath  string                `json:"manifest_path"`
+	GeneratedAt   string                `json:"generated_at,omitempty"`
+	TotalReels    int                   `json:"total_reels"`
+	TotalChapters int                   `json:"total_chapters"`
+	Reels         []workflowReelSummary `json:"reels"`
+}
+
+type workflowReelSummary struct {
+	Role       string                   `json:"role"`
+	Viewport   string                   `json:"viewport"`
+	VideoPath  string                   `json:"video_path"`
+	PosterPath string                   `json:"poster_path,omitempty"`
+	DurationMS int64                    `json:"duration_ms"`
+	Chapters   []workflowChapterSummary `json:"chapters"`
+}
+
+type workflowChapterSummary struct {
+	WorkflowID string `json:"workflow_id"`
+	Title      string `json:"title"`
+	Role       string `json:"role"`
+	Module     string `json:"module,omitempty"`
+	StartMS    int64  `json:"start_ms"`
+	EndMS      int64  `json:"end_ms"`
+	DurationMS int64  `json:"duration_ms"`
+	Steps      int    `json:"steps,omitempty"`
+}
+
+func (s *Server) callWorkflows(_ context.Context, rawArgs json.RawMessage) (CallToolResult, *rpcError) {
+	var args struct {
+		Strict   bool   `json:"strict"`
+		VideoDir string `json:"video_dir"`
+	}
+	if rpcErr := decodeToolArgs(rawArgs, &args); rpcErr != nil {
+		return CallToolResult{}, rpcErr
+	}
+
+	videoDirRel := args.VideoDir
+	if videoDirRel == "" {
+		videoDirRel = "videos"
+	}
+	absVideoDir, cleanRelVideoDir, err := resolveContainedSubdir(s.dir, videoDirRel)
+	if err != nil {
+		return s.errorResult(fmt.Sprintf("cicadel_workflows: %v", err)), nil
+	}
+
+	report, err := workflows.Check(workflows.CheckOptions{
+		Dir:       s.dir,
+		Strict:    args.Strict,
+		CheckDocs: true,
+	})
+	if err != nil {
+		return s.errorResult(fmt.Sprintf("cicadel_workflows: %v", err)), nil
+	}
+
+	var videosSummary *workflowVideosSummary
+	manifestPath := filepath.Join(absVideoDir, "manifest.json")
+	if info, statErr := os.Lstat(manifestPath); statErr == nil && !info.IsDir() {
+		if err := ensurePathContained(s.dir, manifestPath); err != nil {
+			return s.errorResult(fmt.Sprintf("cicadel_workflows: %v", err)), nil
+		}
+		raw, readErr := os.ReadFile(manifestPath)
+		if readErr != nil {
+			return s.errorResult(fmt.Sprintf("cicadel_workflows: read manifest: %v", readErr)), nil
+		}
+		var m video.Manifest
+		if unmarshalErr := json.Unmarshal(raw, &m); unmarshalErr != nil {
+			return s.errorResult(fmt.Sprintf("cicadel_workflows: invalid video manifest %s: %v", filepath.ToSlash(filepath.Join(cleanRelVideoDir, "manifest.json")), unmarshalErr)), nil
+		}
+		videosSummary = summarizeVideoManifest(cleanRelVideoDir, m)
+	}
+
+	payload := struct {
+		OK       bool                       `json:"ok"`
+		Strict   bool                       `json:"strict"`
+		Summary  workflows.CheckSummary     `json:"summary"`
+		Findings []workflows.Finding        `json:"findings"`
+		Backfill *workflows.BackfillSummary `json:"backfill,omitempty"`
+		Catalog  *workflows.Catalog         `json:"catalog,omitempty"`
+		Videos   *workflowVideosSummary     `json:"videos,omitempty"`
+	}{
+		OK:       report.OK,
+		Strict:   report.Strict,
+		Summary:  report.Summary,
+		Findings: report.Findings,
+		Backfill: report.Backfill,
+		Catalog:  report.Catalog,
+		Videos:   videosSummary,
+	}
+
+	encoded, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return s.errorResult(fmt.Sprintf("cicadel_workflows: %v", err)), nil
+	}
+	return s.textResult(string(encoded)), nil
+}
+
+func summarizeVideoManifest(videoDirRel string, m video.Manifest) *workflowVideosSummary {
+	summary := &workflowVideosSummary{
+		VideoDir:     filepath.ToSlash(videoDirRel),
+		ManifestPath: filepath.ToSlash(filepath.Join(videoDirRel, "manifest.json")),
+		TotalReels:   len(m.Reels),
+		Reels:        make([]workflowReelSummary, 0, len(m.Reels)),
+	}
+	if !m.GeneratedAt.IsZero() {
+		summary.GeneratedAt = m.GeneratedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	for _, r := range m.Reels {
+		chapters := make([]workflowChapterSummary, 0, len(r.Chapters))
+		for _, ch := range r.Chapters {
+			chapters = append(chapters, workflowChapterSummary{
+				WorkflowID: ch.WorkflowID,
+				Title:      ch.Title,
+				Role:       ch.Role,
+				Module:     ch.Module,
+				StartMS:    ch.StartMS,
+				EndMS:      ch.EndMS,
+				DurationMS: ch.DurationMS,
+				Steps:      len(ch.Steps),
+			})
+		}
+		summary.TotalChapters += len(chapters)
+		summary.Reels = append(summary.Reels, workflowReelSummary{
+			Role:       r.Role,
+			Viewport:   r.Viewport,
+			VideoPath:  r.VideoPath,
+			PosterPath: r.PosterPath,
+			DurationMS: r.DurationMS,
+			Chapters:   chapters,
+		})
+	}
+	return summary
+}
+
+func resolveContainedSubdir(baseDir, rawRel string) (string, string, error) {
+	trimmed := strings.TrimSpace(rawRel)
+	if trimmed == "" || trimmed != rawRel {
+		return "", "", fmt.Errorf("invalid video_dir %q: must be non-empty without surrounding whitespace", rawRel)
+	}
+	if strings.HasPrefix(rawRel, "-") {
+		return "", "", fmt.Errorf("invalid video_dir %q: must not start with '-'", rawRel)
+	}
+	if strings.HasPrefix(rawRel, "/") || strings.Contains(rawRel, "\\") || filepath.IsAbs(rawRel) {
+		return "", "", fmt.Errorf("invalid video_dir %q: absolute paths are not allowed", rawRel)
+	}
+	for _, r := range rawRel {
+		if r < 0x20 || r == 0x7f {
+			return "", "", fmt.Errorf("invalid video_dir %q: control characters are not allowed", rawRel)
+		}
+	}
+	for _, seg := range strings.Split(rawRel, "/") {
+		if seg == ".." {
+			return "", "", fmt.Errorf("invalid video_dir %q: path traversal is not allowed", rawRel)
+		}
+	}
+
+	cleanRel := filepath.Clean(filepath.FromSlash(rawRel))
+	if cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) || filepath.IsAbs(cleanRel) {
+		return "", "", fmt.Errorf("invalid video_dir %q: path traversal is not allowed", rawRel)
+	}
+
+	absTarget := filepath.Join(baseDir, cleanRel)
+	rel, err := filepath.Rel(baseDir, absTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", fmt.Errorf("invalid video_dir %q: path escapes project directory", rawRel)
+	}
+	if err := ensurePathContained(baseDir, absTarget); err != nil {
+		return "", "", err
+	}
+	return absTarget, filepath.ToSlash(cleanRel), nil
+}
+
+func ensurePathContained(baseDir, targetPath string) error {
+	realBase, err := filepath.EvalSymlinks(baseDir)
+	if err != nil {
+		realBase = filepath.Clean(baseDir)
+	}
+	// Walk up from targetPath until an existing path is found, then evaluate symlinks.
+	probe := filepath.Clean(targetPath)
+	for {
+		if _, err := os.Lstat(probe); err == nil {
+			realProbe, evalErr := filepath.EvalSymlinks(probe)
+			if evalErr != nil {
+				return fmt.Errorf("invalid path %q: %w", targetPath, evalErr)
+			}
+			rel, relErr := filepath.Rel(realBase, realProbe)
+			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("path escapes project directory")
+			}
+			return nil
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			return nil
+		}
+		probe = parent
+	}
 }
 
 func (s *Server) runManage(ctx context.Context, args ...string) (string, string, error) {

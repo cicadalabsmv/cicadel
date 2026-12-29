@@ -58,5 +58,5 @@ func TestOpenAPIRoutes(t *testing.T){routes,err:=RootURLs();if err!=nil{t.Fatal(
 	if err := os.WriteFile(filepath.Join(dest, "project", "openapi_integration_test.go"), []byte(consumerTest), 0600); err != nil {
 		t.Fatal(err)
 	}
-	run("test", "-timeout=5m", "./project", "-run", "TestOpenAPIRoutes|TestHome")
+	run("test", "-timeout=5m", "./project", "-run", "^(TestOpenAPIRoutes|TestHome)$")
 }

@@ -292,14 +292,30 @@ func (h *handlers) VersionOverview(w http.ResponseWriter, r *http.Request) {
 	shell.IsOverview = true
 	shell.HasMarkdownAlt = true
 
+	workflowsURL := "/en/" + version + "/topics/testing/"
+	var workflowsCount int64
+	if err := h.db.WithContext(ctx).
+		Model(&DocPage{}).
+		Where("version = ? AND group_slug = ? AND slug = ?", version, "topics", "workflows-and-e2e").
+		Count(&workflowsCount).Error; err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	hasWorkflowsGuide := workflowsCount > 0
+	if hasWorkflowsGuide {
+		workflowsURL = "/en/" + version + "/topics/workflows-and-e2e/"
+	}
+
 	home := homeBody(HomeProps{
-		Version:        version,
-		CicadaCols:     cicada.Cols,
-		CicadaArt:      cicada.Art,
-		CicadaShell:    cicada.Shell,
-		ShowcaseSteps:  steps,
-		MigrationBlock: blocks["migration"],
-		Benchmarks:     benchViews,
+		Version:           version,
+		WorkflowsURL:      workflowsURL,
+		HasWorkflowsGuide: hasWorkflowsGuide,
+		CicadaCols:        cicada.Cols,
+		CicadaArt:         cicada.Art,
+		CicadaShell:       cicada.Shell,
+		ShowcaseSteps:     steps,
+		MigrationBlock:    blocks["migration"],
+		Benchmarks:        benchViews,
 	})
 	h.renderShell(w, r, http.StatusOK, shell, ui.Fragment(home))
 }

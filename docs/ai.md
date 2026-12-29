@@ -87,7 +87,34 @@ go run manage.go describe --json
 Use `startapp NAME --crud MODEL` for a new web resource or `--fullstack MODEL`
 to include a JSON API. For an existing model, preview the generated files with
 `go tool cicadel generate crud APP:MODEL --dry-run --json`. Review permissions, migrations and
-`ui/kit` templates, add `apptest` coverage and run `go tool cicadel verify --json`.
+`ui/kit` templates, attach workflow requirement specs, generate role catalogs
+with `go tool cicadel workflows generate`, add `apptest` and `pkg/apptest/e2e`
+coverage, and run `go tool cicadel verify --json`.
+
+### Workflow specs and browser E2E verification
+
+Keep user-facing requirements traceable from source to tests and UI review:
+
+```sh
+go tool cicadel workflows generate
+go tool cicadel workflows check --strict --json
+go tool cicadel e2e install --check --json
+go tool cicadel e2e test --race
+go tool cicadel verify --strict --e2e --json
+go tool cicadel e2e record --json
+go tool cicadel e2e gallery --serve
+```
+
+- `cicadel workflows generate` scans Go doc comments (`// cicadel:workflow`)
+  and typed `workflows.Spec` route/resource metadata to render deterministic
+  `agentdocs/workflows/{role}.md` catalogs and `README.md`.
+- `cicadel workflows check` validates spec phrasing, unique IDs, bidirectional
+  E2E links, pre-E2E RBAC/parity anomalies, and catalog freshness.
+- `cicadel verify` includes `workflow_specs` by default (strict mode via
+  `--strict` or `CICADEL_WORKFLOW_STRICT=1`) and runs headless browser tests in
+  an `e2e_tests` stage (`CICADEL_E2E_VIDEO=0`) when `--e2e` is passed.
+- See [workflow specs and browser E2E testing](workflows-and-e2e.md) for the
+  complete spec grammar, `pkg/apptest/e2e` harness, and video gallery pipeline.
 
 Import HTTP middleware from `github.com/cicadalabsmv/cicadel/pkg/middleware/<name>`,
 such as `github.com/cicadalabsmv/cicadel/pkg/middleware/cors`.
@@ -110,12 +137,16 @@ offline versioned docs, and verification tools over stdio JSON-RPC 2.0 using
 ```
 
 The server exposes `cicadel_describe`, `cicadel_routes`, `cicadel_models`,
-`cicadel_check`, `cicadel_ui_list`, `cicadel_docs`, `cicadel_verify`, and
-`cicadel_generate`, and scrubs environment and `.env` secrets from diagnostic text. It runs read-only by default (`cicadel_verify` enforces
-`check_only: true` and `cicadel_generate` enforces `dry_run: true`); pass
-`--dir DIRECTORY` to target another project directory or `--allow-mutate` to
-allow mutating UI rebuilds during `cicadel_verify` and file generation during
-`cicadel_generate`.
+`cicadel_check`, `cicadel_ui_list`, `cicadel_docs`, `cicadel_verify`,
+`cicadel_generate`, and `cicadel_workflows`, and scrubs environment and `.env`
+secrets from diagnostic text. `cicadel_workflows` is read-only and returns
+discovered workflows, role coverage, pre-E2E RBAC/parity anomalies, catalog
+freshness findings, and an optional summary of recorded E2E reels from
+`videos/manifest.json` (or a custom project-relative `video_dir`). The server
+runs read-only by default (`cicadel_verify` enforces `check_only: true` and
+`cicadel_generate` enforces `dry_run: true`); pass `--dir DIRECTORY` to target
+another project directory or `--allow-mutate` to allow mutating UI rebuilds
+during `cicadel_verify` and file generation during `cicadel_generate`.
 
 ### Live development loop
 
@@ -131,7 +162,7 @@ only in trusted development environments.
 The stdio server discovers the dev server on each live call using the
 canonical path of `--dir`. You can start either
 process first. If discovery is missing, stale or unreachable, status and log reads
-return `{"running":false,"hint":"Run: go tool cicadel dev"}`. The eight
+return `{"running":false,"hint":"Run: go tool cicadel dev"}`. The nine
 project tools above work independently of the dev server.
 
 1. Call `cicadel_dev_status` before editing. Record `ready_generation`.

@@ -27,12 +27,7 @@ func TestGeneratedComponentReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	urlsUpdated := strings.Replace(string(urlsSource), `urls.Path("GET", "/", "home",`, `urls.LoginNotRequired(urls.Path("GET", "/", "home",`, 1)
-	urlsUpdated = strings.Replace(urlsUpdated, `response.Error(w, 500)
-			}
-		}),`, `response.Error(w, 500)
-			}
-		})),`, 1)
+	urlsUpdated := strings.Replace(string(urlsSource), `urls.Path("GET", "/", "home", homeHandler)`, `urls.LoginNotRequired(urls.Path("GET", "/", "home", homeHandler))`, 1)
 	if urlsUpdated == string(urlsSource) {
 		t.Fatalf("failed to mark home route public in reload fixture:\n%s", urlsSource)
 	}

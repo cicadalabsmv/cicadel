@@ -30,14 +30,20 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return usage("usage: cicadel startproject DIRECTORY MODULE | startapp NAME [DIRECTORY] [--api | --crud MODEL | --fullstack MODEL] | startpackage DIRECTORY MODULE NAME | generate <crud|component|page> ... | static <build|check|serve> [flags] | dev [status|errors|logs|requests|screenshot|snapshot|check-page|interact|browser install] [flags] | test [--report FILE] [--strict] [--require-integration] [-- GO_TEST_ARGS] | verify [--json] [--fast] [--check-only] [--deploy] [--skip-db] [--strict] [--test PKG] | docs [--list | --search QUERY | TOPIC] [--json] | mcp [--dir DIRECTORY] [--allow-mutate]")
+		return usage("usage: cicadel startproject DIRECTORY MODULE | startapp NAME [DIRECTORY] [--api | --crud MODEL | --fullstack MODEL] | startpackage DIRECTORY MODULE NAME | generate <crud|component|page> ... | workflows <generate|check|backfill> [flags] | e2e <install|test|record|gallery> [flags] | static <build|check|serve> [flags] | dev [status|errors|logs|requests|screenshot|snapshot|check-page|interact|browser install] [flags] | test [--report FILE] [--strict] [--require-integration] [-- GO_TEST_ARGS] | verify [--json] [--fast] [--check-only] [--deploy] [--skip-db] [--strict] [--e2e] [--test PKG] | docs [--list | --search QUERY | TOPIC] [--json] | mcp [--dir DIRECTORY] [--allow-mutate]")
 	}
 	switch args[0] {
 	case "help", "--help", "-h":
-		fmt.Println("cicadel startproject DIRECTORY MODULE | startapp NAME [DIRECTORY] [--api | --crud MODEL | --fullstack MODEL] | startpackage DIRECTORY MODULE NAME | generate <crud|component|page> <app>:<Name> [flags] | static <build|check|serve> [flags] | dev [status|errors|logs|requests|screenshot|snapshot|check-page|interact|browser install] [--dir DIRECTORY] [--addr HOST:PORT] [--hold-timeout DURATION] [--interval DURATION] [--shutdown-timeout DURATION] [--allow-mutate] | ui [new|generate|build|check|list|css] | docs [--list | --search QUERY | TOPIC] [--json] | mcp [--dir DIRECTORY] [--allow-mutate] | test [--require-integration] (SQLite by default, set CICADEL_TEST_DATABASE_URL for PostgreSQL) | verify [--json] [--fast] [--check-only] [--deploy] [--skip-db] [--strict] [--test PKG] | secretkey")
+		fmt.Println("cicadel startproject DIRECTORY MODULE | startapp NAME [DIRECTORY] [--api | --crud MODEL | --fullstack MODEL] | startpackage DIRECTORY MODULE NAME | generate <crud|component|page> <app>:<Name> [flags] | workflows <generate|check|backfill> [flags] | e2e <install|test|record|gallery> [flags] | static <build|check|serve> [flags] | dev [status|errors|logs|requests|screenshot|snapshot|check-page|interact|browser install] [--dir DIRECTORY] [--addr HOST:PORT] [--hold-timeout DURATION] [--interval DURATION] [--shutdown-timeout DURATION] [--allow-mutate] | ui [new|generate|build|check|list|css] | docs [--list | --search QUERY | TOPIC] [--json] | mcp [--dir DIRECTORY] [--allow-mutate] | test [--require-integration] (SQLite by default, set CICADEL_TEST_DATABASE_URL for PostgreSQL) | verify [--json] [--fast] [--check-only] [--deploy] [--skip-db] [--strict] [--e2e] [--test PKG] | secretkey")
 		return nil
 	case "generate":
 		return runGenerate(args[1:], os.Stdout)
+	case "workflows":
+		return runWorkflows(args[1:], os.Stdout)
+	case "e2e":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		return runE2E(ctx, args[1:], os.Stdout, os.Stderr)
 	case "static":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -254,6 +260,7 @@ func runVerify(ctx context.Context, args []string) error {
 	flags.BoolVar(&opts.SkipDB, "skip-db", false, "skip database checks")
 	flags.BoolVar(&opts.Strict, "strict", false, "fail verification when any tests are skipped")
 	flags.BoolVar(&opts.Strict, "fail-on-skip", false, "alias for --strict")
+	flags.BoolVar(&opts.E2E, "e2e", false, "run headless E2E tests (CICADEL_E2E_VIDEO=0)")
 	flags.Func("test", "target package pattern for go test (may be repeated)", func(v string) error {
 		v = strings.TrimSpace(v)
 		if v == "" {

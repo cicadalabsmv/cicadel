@@ -14,6 +14,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/codegen"
 	"github.com/cicadalabsmv/cicadel/pkg/apptest"
 	"github.com/cicadalabsmv/cicadel/pkg/apptest/postgres"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
 	"github.com/cicadalabsmv/cicadel/internal/scaffold"
 	"github.com/cicadalabsmv/cicadel/internal/verify"
 )
@@ -832,5 +833,217 @@ func InstalledAppsWithDeps(deps Deps) ([]cicadel.App, error) {
 	}
 	if !verReport.OK {
 		t.Fatalf("verify.Run failed: %+v", verReport)
+	}
+}
+
+func TestGeneratedCRUDAndPagePassWorkflowsCheck(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	appDir := filepath.Join(root, "apps", "books")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	models := `package books
+
+import (
+	"time"
+
+	"github.com/cicadalabsmv/cicadel"
+)
+
+type Author struct {
+	ID        int64  ` + "`gorm:\"primaryKey\"`" + `
+	Name      string ` + "`gorm:\"size:120;not null\"`" + `
+	CreatedAt time.Time
+}
+
+type Book struct {
+	ID        int64  ` + "`gorm:\"primaryKey\"`" + `
+	Title     string ` + "`gorm:\"size:200;not null\"`" + `
+	Published bool
+	Version   int64 ` + "`gorm:\"not null;default:1\"`" + `
+	CreatedAt time.Time
+}
+
+func (Author) TableName() string { return "books_authors" }
+func (Book) TableName() string   { return "books_books" }
+
+func Models() []cicadel.Model {
+	return []cicadel.Model{
+		cicadel.ModelOf[Author]("author", "books_authors"),
+		cicadel.ModelOf[Book]("book", "books_books"),
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "models.go"), []byte(models), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Generate multi-model CRUD with admin, api, actions, and tests.
+	crudOpts := codegen.DefaultCRUDOptions("books:Author,Book")
+	crudOpts.ProjectRoot = root
+	crudOpts.Admin = true
+	crudOpts.API = true
+	crudOpts.Actions = []string{"publish"}
+	crudRep, err := codegen.GenerateCRUD(crudOpts)
+	if err != nil {
+		t.Fatalf("GenerateCRUD: %v", err)
+	}
+	foundWorkflowsCmd := false
+	for _, cmd := range crudRep.NextCommands {
+		if strings.Contains(cmd, "cicadel workflows generate") {
+			foundWorkflowsCmd = true
+			break
+		}
+	}
+	if !foundWorkflowsCmd {
+		t.Errorf("GenerateCRUD NextCommands missing cicadel workflows generate: %v", crudRep.NextCommands)
+	}
+
+	// Generate pages for all 3 shells (app -> member, auth/marketing -> public + LoginNotRequired).
+	for _, tc := range []struct {
+		name  string
+		shell string
+		route string
+		role  string
+	}{
+		{name: "Dashboard", shell: "app", route: "/books/dashboard", role: "member"},
+		{name: "SignIn", shell: "auth", route: "/books/signin", role: "public"},
+		{name: "Landing", shell: "marketing", route: "/books/landing", role: "public"},
+	} {
+		if _, err := codegen.GeneratePage(codegen.PageOptions{
+			ProjectRoot: root,
+			Target:      "books:" + tc.name,
+			Shell:       tc.shell,
+			Route:       tc.route,
+		}); err != nil {
+			t.Fatalf("GeneratePage(%s): %v", tc.shell, err)
+		}
+	}
+
+	// All generated Go files must be gofmt-clean.
+	if out, err := exec.Command("gofmt", "-l", appDir).CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("gofmt -l apps/books: %s %v", out, err)
+	}
+
+	// Strict workflows.Check must pass with zero errors and zero warnings.
+	checkRep, err := workflows.Check(workflows.CheckOptions{
+		Dir:    root,
+		Strict: true,
+	})
+	if err != nil {
+		t.Fatalf("workflows.Check: %v", err)
+	}
+	if !checkRep.OK || checkRep.Summary.Errors != 0 || checkRep.Summary.Warnings != 0 {
+		t.Fatalf("workflows.Check failed: ok=%v summary=%+v findings=%+v", checkRep.OK, checkRep.Summary, checkRep.Findings)
+	}
+	// Expect 2 CRUD workflows + 3 page workflows = 5 total, all with full E2E coverage.
+	if checkRep.Summary.Workflows != 5 || checkRep.Summary.CoverageFull != 5 {
+		t.Fatalf("unexpected workflow summary: %+v", checkRep.Summary)
+	}
+
+	// Also verify inline-bridge CRUD (--views=false --admin --api --tests=false) passes workflows.Check cleanly.
+	bridgeRoot := setupSampleApp(t)
+	if _, err := codegen.GenerateCRUD(codegen.CRUDOptions{
+		ProjectRoot: bridgeRoot,
+		Target:      "books:Book",
+		Views:       false,
+		Admin:       true,
+		API:         true,
+		Tests:       false,
+	}); err != nil {
+		t.Fatalf("GenerateCRUD inline bridge: %v", err)
+	}
+	bridgeRep, err := workflows.Check(workflows.CheckOptions{
+		Dir:    bridgeRoot,
+		Strict: true,
+	})
+	if err != nil {
+		t.Fatalf("workflows.Check(bridge): %v", err)
+	}
+	if !bridgeRep.OK || bridgeRep.Summary.Errors != 0 || bridgeRep.Summary.Warnings != 0 {
+		t.Fatalf("workflows.Check(bridge) failed: ok=%v summary=%+v findings=%+v", bridgeRep.OK, bridgeRep.Summary, bridgeRep.Findings)
+	}
+}
+
+func TestGenerateCRUDAndPageAutoRefreshWorkflowCatalog(t *testing.T) {
+	t.Parallel()
+	root := setupSampleApp(t)
+
+	// Seed an existing agentdocs/workflows catalog directory as startproject does.
+	if _, err := workflows.Generate(workflows.GenerateOptions{Dir: root}); err != nil {
+		t.Fatalf("initial workflows.Generate: %v", err)
+	}
+	readmePath := filepath.Join(root, "agentdocs", "workflows", "README.md")
+	initialReadme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatalf("read initial README.md: %v", err)
+	}
+
+	// Dry-run must NOT touch agentdocs/workflows.
+	dryOpts := codegen.DefaultCRUDOptions("books:Book")
+	dryOpts.ProjectRoot = root
+	dryOpts.DryRun = true
+	if _, err := codegen.GenerateCRUD(dryOpts); err != nil {
+		t.Fatalf("GenerateCRUD dry-run: %v", err)
+	}
+	afterDryReadme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterDryReadme) != string(initialReadme) {
+		t.Fatal("GenerateCRUD dry-run modified agentdocs/workflows/README.md")
+	}
+
+	// Real GenerateCRUD refreshes agentdocs/workflows automatically so strict CheckDocs passes immediately.
+	crudOpts := codegen.DefaultCRUDOptions("books:Book")
+	crudOpts.ProjectRoot = root
+	crudRep, err := codegen.GenerateCRUD(crudOpts)
+	if err != nil {
+		t.Fatalf("GenerateCRUD: %v", err)
+	}
+	if !strings.Contains(strings.Join(crudRep.Notes, "\n"), "refreshed workflow catalog:") {
+		t.Errorf("expected GenerateCRUD notes to record workflow catalog refresh, got: %v", crudRep.Notes)
+	}
+	checkAfterCRUD, err := workflows.Check(workflows.CheckOptions{
+		Dir:       root,
+		Strict:    true,
+		CheckDocs: true,
+	})
+	if err != nil {
+		t.Fatalf("workflows.Check after GenerateCRUD: %v", err)
+	}
+	if !checkAfterCRUD.OK || checkAfterCRUD.Summary.Errors != 0 || checkAfterCRUD.Summary.Warnings != 0 {
+		t.Fatalf("expected strict workflows.Check with CheckDocs=true to pass right after GenerateCRUD, got: ok=%v summary=%+v findings=%+v",
+			checkAfterCRUD.OK, checkAfterCRUD.Summary, checkAfterCRUD.Findings)
+	}
+
+	// Real GeneratePage (adding a new public role) also refreshes agentdocs/workflows automatically.
+	pageRep, err := codegen.GeneratePage(codegen.PageOptions{
+		ProjectRoot: root,
+		Target:      "books:Landing",
+		Shell:       "marketing",
+		Route:       "/books/landing",
+	})
+	if err != nil {
+		t.Fatalf("GeneratePage: %v", err)
+	}
+	if !strings.Contains(strings.Join(pageRep.Notes, "\n"), "refreshed workflow catalog:") {
+		t.Errorf("expected GeneratePage notes to record workflow catalog refresh, got: %v", pageRep.Notes)
+	}
+	if _, err := os.Stat(filepath.Join(root, "agentdocs", "workflows", "public.md")); err != nil {
+		t.Fatalf("expected GeneratePage to auto-create agentdocs/workflows/public.md: %v", err)
+	}
+	checkAfterPage, err := workflows.Check(workflows.CheckOptions{
+		Dir:       root,
+		Strict:    true,
+		CheckDocs: true,
+	})
+	if err != nil {
+		t.Fatalf("workflows.Check after GeneratePage: %v", err)
+	}
+	if !checkAfterPage.OK || checkAfterPage.Summary.Errors != 0 || checkAfterPage.Summary.Warnings != 0 {
+		t.Fatalf("expected strict workflows.Check with CheckDocs=true to pass right after GeneratePage, got: ok=%v summary=%+v findings=%+v",
+			checkAfterPage.OK, checkAfterPage.Summary, checkAfterPage.Findings)
 	}
 }

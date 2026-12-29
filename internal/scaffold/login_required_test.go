@@ -96,7 +96,7 @@ func TestStarterLoginRequiredDefaults(t *testing.T) {
 	}
 	run(baseEnv, "go", edits...)
 	run(baseEnv, "go", "mod", "tidy")
-	run(baseEnv, "go", "test", "-race", "./project", "-run", "TestStarterLoginRequiredDefaults|TestHome")
+	run(baseEnv, "go", "test", "-race", "./project", "-run", "^(TestStarterLoginRequiredDefaults|TestHome)$")
 
 	// Mark "/" with urls.LoginNotRequired and verify both HTTP behavior and
 	// manage.go routes --json / describe --json report login_not_required.
@@ -105,12 +105,7 @@ func TestStarterLoginRequiredDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updatedURLs := strings.Replace(string(urlsBytes), `urls.Path("GET", "/", "home",`, `urls.LoginNotRequired(urls.Path("GET", "/", "home",`, 1)
-	updatedURLs = strings.Replace(updatedURLs, `response.Error(w, 500)
-			}
-		}),`, `response.Error(w, 500)
-			}
-		})),`, 1)
+	updatedURLs := strings.Replace(string(urlsBytes), `urls.Path("GET", "/", "home", homeHandler)`, `urls.LoginNotRequired(urls.Path("GET", "/", "home", homeHandler))`, 1)
 	if updatedURLs == string(urlsBytes) {
 		t.Fatalf("failed to wrap home route with LoginNotRequired:\n%s", urlsBytes)
 	}
@@ -208,5 +203,5 @@ func TestDisabledLoginRequiredMiddleware(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dest, "project", "login_required_disabled_test.go"), []byte(disableTest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run(baseEnv, "go", "test", "-race", "./project", "-run", "TestDisabledLoginRequiredMiddleware|TestHome")
+	run(baseEnv, "go", "test", "-race", "./project", "-run", "^(TestDisabledLoginRequiredMiddleware|TestHome)$")
 }

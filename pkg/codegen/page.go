@@ -56,9 +56,10 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 	}
 
 	title := toTitleLabel(pageName)
-	goBytes := renderPageGo(appName, pageName, snake, camel, route, title, shell)
+	workflowID := strings.ToUpper(appName) + "_PAGE_" + strings.ToUpper(snake) + "-01"
+	goBytes := renderPageGo(appName, pageName, snake, camel, route, title, shell, workflowID)
 	templBytes := renderPageTempl(appName, camel, title, shell)
-	testBytes := renderPageTest(appName, pageName, route, title, shell)
+	testBytes := renderPageTest(appName, pageName, route, title, shell, workflowID)
 
 	goRel := filepath.ToSlash(filepath.Join(appRelDir, "page_"+snake+".go"))
 	templRel := filepath.ToSlash(filepath.Join(appRelDir, "page_"+snake+".templ"))
@@ -73,10 +74,17 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 	if err != nil {
 		return GenerateReport{}, err
 	}
+	if !opts.DryRun {
+		wfNotes, err := refreshWorkflowCatalog(opts.ProjectRoot)
+		if err != nil {
+			return GenerateReport{}, err
+		}
+		notes = append(notes, wfNotes...)
+	}
 
 	routeInstruction := fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go) and supply Authorize if access should be restricted further. Projects enable LoginRequiredMiddleware by default; wrap with urls.LoginNotRequired(%sPageRoute(cfg)) only if this page should be accessible anonymously.", pageName, appName, pageName)
 	if shell == "marketing" || shell == "auth" {
-		routeInstruction = fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go). Projects enable LoginRequiredMiddleware by default; wrap public %s pages with urls.LoginNotRequired(%sPageRoute(cfg)).", pageName, appName, shell, pageName)
+		routeInstruction = fmt.Sprintf("Mount %sPageRoute(cfg) in apps/%s/urls.go (or project/urls.go). %sPageRoute already wraps this public %s page with urls.LoginNotRequired(...); remove it if authentication should be required.", pageName, appName, pageName, shell)
 	}
 	return GenerateReport{
 		Generator: "page",
@@ -86,6 +94,8 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 		NextCommands: []string{
 			"go tool cicadel ui build",
 			"go tool cicadel ui check --json",
+			"go tool cicadel workflows generate",
+			"go tool cicadel workflows check --json",
 			fmt.Sprintf("go test -race -run Test%sPage ./apps/%s", pageName, appName),
 		},
 		EditGuide: []EditHint{
@@ -104,7 +114,16 @@ func GeneratePage(opts PageOptions) (GenerateReport, error) {
 	}, nil
 }
 
-func renderPageGo(pkg, pageName, snake, camel, route, title, shell string) []byte {
+func renderPageGo(pkg, pageName, snake, camel, route, title, shell, workflowID string) []byte {
+	role := "member"
+	story := fmt.Sprintf("As a member, I want to view %s so that I can access the %s page.", title, strings.ToLower(title))
+	denyBoundary := "Anonymous visitors redirect to /accounts/login; unauthorized users receive HTTP 403."
+	if shell == "marketing" || shell == "auth" {
+		role = "public"
+		story = fmt.Sprintf("As a public visitor, I want to view %s so that I can access the %s page.", title, strings.ToLower(title))
+		denyBoundary = "Unauthorized mutation requests are rejected; page serves public read-only content."
+	}
+
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "package %s\n\n", pkg)
 	b.WriteString("import (\n")
@@ -116,6 +135,7 @@ func renderPageGo(pkg, pageName, snake, camel, route, title, shell string) []byt
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/ui\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/ui/kit\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/urls\"\n")
+	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/workflows\"\n")
 	b.WriteString(")\n\n")
 
 	fmt.Fprintf(&b, "// %sPageConfig configures the %s page handler and route.\n", pageName, pageName)
@@ -126,6 +146,10 @@ func renderPageGo(pkg, pageName, snake, camel, route, title, shell string) []byt
 	b.WriteString("}\n\n")
 
 	fmt.Fprintf(&b, "// %sPageHandler renders the %s page using ui/kit %s shell.\n", pageName, pageName, shell)
+	b.WriteString("//\n")
+	fmt.Fprintf(&b, "// cicadel:workflow %s role=%s cadence=on-demand\n", workflowID, role)
+	fmt.Fprintf(&b, "// %s\n", story)
+	fmt.Fprintf(&b, "// cicadel:deny %s\n", denyBoundary)
 	fmt.Fprintf(&b, "func %sPageHandler(cfg %sPageConfig) http.HandlerFunc {\n", pageName, pageName)
 	b.WriteString("\treturn func(w http.ResponseWriter, r *http.Request) {\n")
 	b.WriteString("\t\tw.Header().Set(\"Cache-Control\", \"no-store\")\n")
@@ -164,12 +188,25 @@ func renderPageGo(pkg, pageName, snake, camel, route, title, shell string) []byt
 
 	fmt.Fprintf(&b, "// %sPageRoute registers GET %s for %s.\n", pageName, route, pageName)
 	if shell == "marketing" || shell == "auth" {
-		fmt.Fprintf(&b, "// Projects enable LoginRequiredMiddleware by default; wrap with\n// urls.LoginNotRequired(%sPageRoute(cfg)) to expose this %s page publicly.\n", pageName, shell)
+		fmt.Fprintf(&b, "// Wrapped with urls.LoginNotRequired(...) so this public %s page is accessible anonymously.\n", shell)
 	} else {
 		fmt.Fprintf(&b, "// Protected by LoginRequiredMiddleware by default; wrap with\n// urls.LoginNotRequired(...) only if anonymous access is intended.\n")
 	}
 	fmt.Fprintf(&b, "func %sPageRoute(cfg %sPageConfig) urls.Route {\n", pageName, pageName)
-	fmt.Fprintf(&b, "\treturn urls.Path(http.MethodGet, %q, %q, %sPageHandler(cfg))\n", route, pkg+":"+snake, pageName)
+	b.WriteString("\tspec := workflows.Spec{\n")
+	fmt.Fprintf(&b, "\t\tID:                 %q,\n", workflowID)
+	fmt.Fprintf(&b, "\t\tRoles:              []string{%q},\n", role)
+	fmt.Fprintf(&b, "\t\tTitle:              %q,\n", title)
+	fmt.Fprintf(&b, "\t\tStory:              %q,\n", story)
+	b.WriteString("\t\tCadence:            \"on-demand\",\n")
+	fmt.Fprintf(&b, "\t\tModule:             %q,\n", pkg)
+	fmt.Fprintf(&b, "\t\tNegativeBoundaries: []string{%q},\n", denyBoundary)
+	b.WriteString("\t}\n")
+	if shell == "marketing" || shell == "auth" {
+		fmt.Fprintf(&b, "\treturn urls.LoginNotRequired(urls.WithWorkflow(urls.Path(http.MethodGet, %q, %q, %sPageHandler(cfg)), spec))\n", route, pkg+":"+snake, pageName)
+	} else {
+		fmt.Fprintf(&b, "\treturn urls.WithWorkflow(urls.Path(http.MethodGet, %q, %q, %sPageHandler(cfg)), spec)\n", route, pkg+":"+snake, pageName)
+	}
 	b.WriteString("}\n")
 	return b.Bytes()
 }
@@ -211,7 +248,7 @@ func renderPageTempl(pkg, camel, title, shell string) []byte {
 	return b.Bytes()
 }
 
-func renderPageTest(pkg, pageName, route, title, shell string) []byte {
+func renderPageTest(pkg, pageName, route, title, shell, workflowID string) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "package %s\n\n", pkg)
 	b.WriteString("import (\n")
@@ -220,10 +257,13 @@ func renderPageTest(pkg, pageName, route, title, shell string) []byte {
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/apptest\"\n")
 	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/urls\"\n")
+	b.WriteString("\t\"github.com/cicadalabsmv/cicadel/pkg/workflows\"\n")
 	b.WriteString(")\n\n")
 
+	fmt.Fprintf(&b, "// cicadel:e2e %s\n", workflowID)
 	fmt.Fprintf(&b, "func Test%sPage(t *testing.T) {\n", pageName)
 	b.WriteString("\tt.Parallel()\n")
+	fmt.Fprintf(&b, "\t_ = workflows.Link(%q)\n", workflowID)
 	fmt.Fprintf(&b, "\tapp := apptest.New(t, apptest.Settings(), []cicadel.App{{\n\t\tName:   %q,\n\t\tRoutes: []urls.Route{%sPageRoute(%sPageConfig{})},\n\t}})\n",
 		pkg, pageName, pageName)
 	b.WriteString("\tclient := apptest.NewClient(app)\n")
