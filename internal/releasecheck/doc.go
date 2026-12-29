@@ -44,4 +44,4 @@ var ExtractedModules = []Extracted{
 
 // ReleasedModules lists the directories of every module released together
 // with the root module (which is "."), in tag order.
-var ReleasedModules = []string{".", "contrib/accounts", "contrib/docgen", "contrib/formsets", "contrib/migrations", "contrib/querygen", "contrib/s3"}
+var ReleasedModules = []string{".", "contrib/accounts", "contrib/docgen", "contrib/formsets", "contrib/migrations", "contrib/querygen", "contrib/s3", "contrib/staticsite"}

@@ -114,6 +114,11 @@
         "slug": "static-files"
       },
       {
+        "source": "docs/static-sites.md",
+        "title": "Static site generation",
+        "slug": "static-sites"
+      },
+      {
         "source": "docs/security-headers.md",
         "title": "Secure headers and HTTPS",
         "slug": "security-headers"

@@ -98,6 +98,8 @@ type Route struct {
 	LoginNotRequired bool
 	// Workflow attaches optional requirement metadata to this route.
 	Workflow *workflows.Spec
+	// NoStatic marks this route as dynamic-only and excluded from static site export.
+	NoStatic bool
 }
 
 // RouteInfo describes a registered route for inspection.
@@ -107,6 +109,7 @@ type RouteInfo struct {
 	Name             string          `json:"name"`
 	LoginNotRequired bool            `json:"login_not_required,omitempty"`
 	Workflow         *workflows.Spec `json:"workflow,omitempty"`
+	NoStatic         bool            `json:"no_static,omitempty"`
 }
 
 // RouteParam describes a named path parameter and its optional converter.
@@ -240,6 +243,25 @@ func InternalRoute(route Route, reason string) Route {
 	return route
 }
 
+// NoStatic marks route as dynamic-only so static site exporters skip it.
+func NoStatic(route Route) Route {
+	route.NoStatic = true
+	route.Workflow = workflows.CloneSpec(route.Workflow)
+	return route
+}
+
+// NoStaticRoutes marks each route in routes as dynamic-only so static site
+// exporters skip them.
+func NoStaticRoutes(routes ...Route) []Route {
+	out := make([]Route, len(routes))
+	for i, r := range routes {
+		r.NoStatic = true
+		r.Workflow = workflows.CloneSpec(r.Workflow)
+		out[i] = r
+	}
+	return out
+}
+
 // Reserved Route.Method values marking fallback routes. They contain a
 // character no HTTP method may contain, so they never collide with one.
 const (
@@ -269,9 +291,9 @@ func MethodNotAllowed(path, name string, h http.HandlerFunc) Route {
 }
 
 // Include prefixes paths and qualifies names with namespace:name, preserving
-// route metadata such as LoginNotRequired and Workflow. Fallback routes
-// declared with NotFound and MethodNotAllowed are prefixed the same way, so
-// they scope to the included group.
+// route metadata such as LoginNotRequired, Workflow, and NoStatic. Fallback
+// routes declared with NotFound and MethodNotAllowed are prefixed the same
+// way, so they scope to the included group.
 func Include(prefix, namespace string, routes ...Route) []Route {
 	out := make([]Route, len(routes))
 	for i, r := range routes {
@@ -530,6 +552,7 @@ func NewWith(opts Options, routes ...Route) (r *Router, err error) {
 			Name:             route.Name,
 			LoginNotRequired: route.LoginNotRequired,
 			Workflow:         workflows.CloneSpec(route.Workflow),
+			NoStatic:         route.NoStatic,
 		})
 		registered = append(registered, compiled)
 	}
@@ -811,6 +834,7 @@ func (r *Router) Match(req *http.Request) (RouteInfo, bool) {
 		Name:             compiled.route.Name,
 		LoginNotRequired: compiled.route.LoginNotRequired,
 		Workflow:         workflows.CloneSpec(compiled.route.Workflow),
+		NoStatic:         compiled.route.NoStatic,
 	}, true
 }
 

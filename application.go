@@ -491,6 +491,9 @@ func limits(s settings.Settings, next http.Handler) http.Handler {
 		r = bodylimit.Apply(w, r, s.MaxBodyBytes)
 		defer func() {
 			if v := recover(); v != nil {
+				if pr, ok := w.(interface{ ReportPanic(any) }); ok {
+					pr.ReportPanic(v)
+				}
 				slog.Error("request panic", "method", r.Method)
 				http.Error(w, "Internal Server Error", 500)
 			}

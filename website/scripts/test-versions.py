@@ -1,11 +1,15 @@
-"""Exercise release isolation using a real Git snapshot and Hugo build."""
+"""Exercise release isolation using a real Git snapshot and Cicadel static build."""
 import json, os, shutil, subprocess, tempfile
 from pathlib import Path
 site = Path(__file__).resolve().parents[1]
 root = site.parent
 with tempfile.TemporaryDirectory(prefix='cicadel-docs-versions-') as tmp:
-    fixture = Path(tmp)
-    shutil.copytree(site, fixture / 'website', ignore=shutil.ignore_patterns('node_modules', 'content', 'public', '.wrangler', 'resources', '.hugo_build.lock', '__pycache__'))
+    tmp_path = Path(tmp)
+    fixture = tmp_path / 'repo'
+    fixture.mkdir()
+    site_bin = tmp_path / 'cicadel-website'
+    subprocess.run(['go', 'build', '-o', str(site_bin), '.'], cwd=site, check=True)
+    shutil.copytree(site, fixture / 'website', ignore=shutil.ignore_patterns('node_modules', 'public', '.wrangler', '__pycache__', '.cicadel-site.db*'))
     # Start the fixture from dev only; real registered releases refer to commits it lacks.
     (fixture / 'website/versions.json').write_text(json.dumps([{'name': 'dev', 'ref': None}], indent=2) + '\n')
     nav = json.loads((site / 'data/navigation.json').read_text())
@@ -40,7 +44,8 @@ with tempfile.TemporaryDirectory(prefix='cicadel-docs-versions-') as tmp:
     app_manifest.write_text(json.dumps(app_sources + ['docs/new-dev-guide.md']))
     nav[0]['pages'][0]['title'] = 'Development-only title'
     (fixture / 'website/data/navigation.json').write_text(json.dumps(nav))
-    subprocess.run(['python3', 'website/scripts/build.py'], cwd=fixture, check=True)
+    build_env = dict(os.environ, CICADEL_WEBSITE_BIN=str(site_bin))
+    subprocess.run(['python3', 'website/scripts/build.py'], cwd=fixture, env=build_env, check=True)
     subprocess.run(['python3', 'website/scripts/check.py'], cwd=fixture, check=True)
     public = fixture / 'website/public/en'
     for version, expected in [('dev', True), ('0.1.0', False)]:

@@ -18,9 +18,8 @@ def run(cmd, *, cwd=SITE, env=None, step=None):
 
 
 def check_prerequisites():
-    hugo = os.environ.get('HUGO', 'hugo')
     missing = []
-    for name, binary in [('hugo', hugo), ('node', 'node'), ('npm', 'npm'), ('npx', 'npx'), ('git', 'git')]:
+    for name, binary in [('go', 'go'), ('node', 'node'), ('npm', 'npm'), ('npx', 'npx'), ('git', 'git')]:
         if shutil.which(binary) is None:
             missing.append(f'{name} ({binary})')
     if missing:

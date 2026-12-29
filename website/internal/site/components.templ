@@ -1,0 +1,369 @@
+package site
+
+import "github.com/cicadalabsmv/cicadel/pkg/ui"
+
+templ shellPage(p ShellProps, body ui.Content) {
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width,initial-scale=1"/>
+			<title>{ p.pageTitle() }</title>
+			<meta name="description" content={ p.metaDescription() }/>
+			<meta name="theme-color" content="#0A0E0E"/>
+			<link rel="canonical" href={ p.CanonicalURL }/>
+			<link rel="icon" href="/favicon.svg"/>
+			<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin/>
+			<link rel="stylesheet" href="/syntax.css"/>
+			<link rel="stylesheet" href="/style.css"/>
+			if p.IsOverview {
+				<link rel="stylesheet" href="/home.css"/>
+				<link rel="preload" href="/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin/>
+			}
+			<link rel="describedby" href={ p.LLMPrefix + "llms.txt" }/>
+			if p.HasMarkdownAlt {
+				<link rel="alternate" type="text/markdown" href={ p.RelPermalink + "index.md" } title="Markdown"/>
+			}
+			@ui.Script(ui.ScriptProps{Src: "/theme.js"})
+			@ui.Script(ui.ScriptProps{Src: "/app.js", Defer: true})
+			if p.IsOverview {
+				@ui.Script(ui.ScriptProps{Src: "/cicada.js", Defer: true})
+			}
+		</head>
+		<body class={ p.BodyClass }>
+			<a class="skip" href="#main">Skip to content</a>
+			<header class="topbar" id="top">
+				<div class="topbar-inner">
+					<div class="topbar-start">
+						<button class="menu-toggle" id="menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+						</button>
+						<a class="brand" href={ "/en/" + p.Version + "/" } aria-label="Cicadel documentation home">
+							@logoMark()
+							<span class="brand-name">cicadel</span>
+						</a>
+						<label class="version-pill">
+							<span class="sr-only">Documentation version</span>
+							<select id="version">
+								for _, v := range p.Versions {
+									<option value={ v.Name } data-url={ v.URL } selected?={ v.Selected }>{ v.Label }</option>
+								}
+							</select>
+						</label>
+					</div>
+					<div class="topbar-end">
+						<nav class="top-nav" aria-label="Main navigation">
+							<a href={ "/en/" + p.Version + "/intro/tutorial/" }>Learn</a>
+							<a href={ "/en/" + p.Version + "/#documentation" }>Docs</a>
+							<a href={ "/en/" + p.Version + "/ref/api/" }>API</a>
+							<a href={ "/en/" + p.Version + "/releases/releases/" }>Releases</a>
+						</nav>
+						<button class="search-trigger" id="search-open" type="button" aria-label="Search documentation">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+							<span class="search-label">Search docs…</span>
+							<kbd>⌘K</kbd>
+						</button>
+						<a class="icon-button" href="https://github.com/cicadalabsmv/cicadel" aria-label="Source on GitHub">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"></path></svg>
+						</a>
+						<button class="icon-button" id="theme" type="button" aria-label="Switch between light and dark theme">
+							<svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"></path></svg>
+							<svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+						</button>
+					</div>
+				</div>
+			</header>
+			<div class="layout">
+				<aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+					<button type="button" id="menu-close">Close navigation <span aria-hidden="true">×</span></button>
+					<nav class="sidebar-inner" aria-label="Guides">
+						if p.Version == "dev" {
+							<p class="sidebar-note">You are reading the <strong>development</strong> docs. They may describe unreleased changes.</p>
+						}
+						<a class={ sidebarHomeClass(p.IsOverview) } href={ "/en/" + p.Version + "/" }>
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z"></path></svg>Overview
+						</a>
+						for _, g := range p.NavGroups {
+							<details class={ navGroupClass(g.Audience) } open?={ g.Open }>
+								<summary><span>{ g.Title }</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></summary>
+								<ul>
+									for _, pg := range g.Pages {
+										if pg.Current {
+											<li><a href={ pg.URL } aria-current="page">{ pg.Title }</a></li>
+										} else {
+											<li><a href={ pg.URL }>{ pg.Title }</a></li>
+										}
+									}
+								</ul>
+							</details>
+						}
+						<div class="sidebar-foot">
+							<p class="sidebar-label">Documentation exports</p>
+							<a href={ p.LLMPrefix + "llms.txt" }>llms.txt index</a>
+							<a href={ p.LLMPrefix + "llms-full.txt" }>{ p.bundleLabel() }</a>
+						</div>
+					</nav>
+				</aside>
+				<div class="scrim" id="scrim" hidden></div>
+				<main id="main" class="main">@body</main>
+			</div>
+			<span class="sr-only" role="status" id="copy-status"></span>
+			<dialog id="search-dialog" aria-label="Search documentation">
+				<div class="search-box">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
+					<label class="sr-only" for="search-input">Search documentation</label>
+					<input id="search-input" type="search" placeholder={ p.searchPlaceholder() } autocomplete="off" spellcheck="false"/>
+					<button id="search-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button>
+				</div>
+				<p id="search-status" role="status">Type to search this version.</p>
+				<ul id="search-results"></ul>
+			</dialog>
+			<footer class="site-footer">
+				<div class="footer-inner">
+					<div class="footer-brand">
+						<a class="brand brand-small" href={ "/en/" + p.Version + "/" }>@logoMark()<span class="brand-name">cicadel</span></a>
+						<p>Built by Cicada Labs in the Maldives.<br/>Open source under the <a href="https://github.com/cicadalabsmv/cicadel/blob/main/LICENSE">MIT license</a>.</p>
+					</div>
+					<nav aria-label="Docs">
+						<strong>Docs</strong>
+						<a href={ "/en/" + p.Version + "/intro/tutorial/" }>Tutorial</a>
+						<a href={ "/en/" + p.Version + "/ref/api/" }>API reference</a>
+						<a href={ "/en/" + p.Version + "/releases/changelog/" }>Changelog</a>
+					</nav>
+					<nav aria-label="Project">
+						<strong>Project</strong>
+						<a href="https://github.com/cicadalabsmv/cicadel">GitHub</a>
+						<a href={ "/en/" + p.Version + "/internals/contributing/" }>Contribute</a>
+						<a href="https://github.com/cicadalabsmv/cicadel/issues">Report an issue</a>
+					</nav>
+					<nav aria-label="Machine-readable">
+						<strong>Machine-readable</strong>
+						<a href={ p.LLMPrefix + "llms.txt" }>llms.txt</a>
+						<a href={ p.LLMPrefix + "llms-full.txt" }>llms-full.txt</a>
+						<a href={ p.LLMPrefix + "llms-manifest.json" }>Manifest (JSON)</a>
+					</nav>
+				</div>
+			</footer>
+		</body>
+	</html>
+}
+
+templ homeBody(p HomeProps) {
+	<div class="home">
+		<section class="hero" aria-labelledby="headline">
+			<div class="hero-copy">
+				<h1 id="headline">Django’s structure.<br/><span>Go’s speed.</span></h1>
+				<p class="lede">Cicadel is a full-stack Go web framework with Django’s app layout, a typed component-based UI system, recorded SQL migrations, authentication by default, a built-in admin, and PostgreSQL background jobs. It handles <a href="#benchmarks">6–8× the throughput</a> of vanilla Django.</p>
+				<div class="actions">
+					<a class="button button-primary" href={ "/en/" + p.Version + "/intro/tutorial/" }>Start building <span aria-hidden="true">→</span></a>
+					<a class="button button-ghost" href="#architecture">Explore the stack</a>
+				</div>
+			</div>
+			<figure class="ascii-scene" aria-hidden="true">
+				<svg viewBox="0 0 500 420" fill="none" stroke="currentColor" stroke-width="1">
+					<circle cx="250" cy="210" r="184" stroke-dasharray="2 6"></circle>
+					<path d="M250 0v420M0 210h500M42 48l416 324M42 372 458 48" stroke-dasharray="4 7"></path>
+					<g id="veins">
+						<path d="M248 118Q62 140 12 318Q93 343 224 203M12 318l97-76 56-15 83-109M109 242l-43-23m99 8-17-78m-3 105-36-12-3-63"></path>
+						<path d="M48 101h16m-8-8v16M115 360h12m-6-6v12M10 210h12m-6-6v12"></path>
+					</g>
+					<use href="#veins" transform="translate(500 0) scale(-1 1)"></use>
+				</svg>
+				<div class="glyphs" style={ ui.Style(ui.Prop("--cols", ui.Number(p.CicadaCols))) }>
+					<pre class="ascii-adult">{ p.CicadaArt }</pre>
+					<pre class="ascii-shell">{ p.CicadaShell }</pre>
+					<pre class="ascii-dust"></pre>
+				</div>
+			</figure>
+		</section>
+		<section class="band" id="quickstart" aria-labelledby="notes-title">
+			<div class="section-head">
+				<h2 id="notes-title">How a Cicadel app works</h2>
+				<a class="section-link" href={ "/en/" + p.Version + "/intro/tutorial/" }>Read the tutorial <span aria-hidden="true">→</span></a>
+			</div>
+			<div class="showcase">
+				<div class="steps" role="tablist" aria-label="Cicadel application layers">
+					for _, step := range p.ShowcaseSteps {
+						<button type="button" id={ "tab-" + step.ID } role="tab" aria-controls={ "step-" + step.ID } aria-selected={ boolString(step.Selected) } tabindex={ step.TabIndex }><span aria-hidden="true">{ step.Number }</span>{ step.Name }</button>
+					}
+				</div>
+				for _, step := range p.ShowcaseSteps {
+					<div class="step" id={ "step-" + step.ID } role="tabpanel" aria-labelledby={ "tab-" + step.ID } tabindex="0">
+						<div class="source">@trustedHTML(step.CodeHTML)</div>
+						if step.ID == "structure" {
+							@trustedHTML(p.MigrationBlock)
+							<div class="caption">
+								<p>Models, views, and SQL migrations live together in one reusable app. Schema changes are tracked as reviewable SQL files and work across both PostgreSQL and SQLite.</p>
+								<a href={ "/en/" + p.Version + "/topics/migrations/" }>Recorded migrations <span aria-hidden="true">→</span></a>
+							</div>
+						} else {
+							<div class="output">
+								if step.ID == "jobs" {
+									<h3>Atomic writes and job delivery</h3>
+									<p>Your database write and job insert commit in the same PostgreSQL transaction, so a rolled-back write never leaves an orphaned job behind.</p>
+									<p>Register a River worker on <code>App.Jobs</code> to process queued work right after commit without running a separate broker.</p>
+									<a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Configure River workers <span aria-hidden="true">→</span></a>
+								} else if step.ID == "ui" {
+									<h3>Component-based UI in Go</h3>
+									<p>You build compile-checked <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>pkg/ui/kit</code>, then update parts of the page with <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>.</p>
+									<p>Stream live updates over Server-Sent Events with <code>response.SSE</code>, or opt into React islands with <code>"use client"</code> when you need client-side state.</p>
+									<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>Build a component <span aria-hidden="true">→</span></a>
+								} else {
+									<h3>Test the real stack in <code>go test</code></h3>
+									<p><code>apptest</code> starts your real router, middleware, migrations, and session auth so you can verify CSRF checks, permissions, and redirects without mocks.</p>
+									<p>Tests run against temporary SQLite files by default, and they run the same suite against PostgreSQL when <code>CICADEL_TEST_DATABASE_URL</code> is set.</p>
+									<a href={ "/en/" + p.Version + "/topics/testing/" }>Write app tests <span aria-hidden="true">→</span></a>
+								}
+							</div>
+						}
+					</div>
+				}
+			</div>
+		</section>
+		<section class="band" id="architecture" aria-labelledby="stack-title">
+			<h2 id="stack-title">Built into Cicadel</h2>
+			<div class="features">
+				<article>
+					<h3><a href={ "/en/" + p.Version + "/topics/migrations/" }>App structure &amp; recorded migrations <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Organize features into reusable apps with their own models, views, and routes. You query with GORM at runtime and manage schema changes through reviewable SQL files via <code>contrib/migrations</code>.</p>
+				</article>
+				<article>
+					<h3><a href={ "/en/" + p.Version + "/topics/extensions/#jobs" }>Transactional PostgreSQL jobs &amp; queues <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Built-in River queues store jobs in PostgreSQL alongside your tables so writes and enqueues commit atomically. Workers run in the same binary with no Redis or Celery broker to operate.</p>
+				</article>
+				<article>
+					<h3><a href={ "/en/" + p.Version + "/topics/component-ui/" }>Component-based, reactive UI <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Compose typed <code>.templ</code> or server TSX components with Tailwind v4, <code>pkg/ui/kit</code>, and <a href={ "/en/" + p.Version + "/howto/design/" }>built-in UI design guidelines</a>. Swap fragments with <a href={ "/en/" + p.Version + "/howto/htmx/" }>htmx</a>, stream SSE, or add React islands with <code>"use client"</code>.</p>
+				</article>
+				<article>
+					<h3><a href={ "/en/" + p.Version + "/ref/api/" }>Auth by default, built-in admin &amp; APIs <span class="arrow" aria-hidden="true">↗</span></a></h3>
+					<p>Routes require sign-in by default through <a href={ "/en/" + p.Version + "/topics/authentication/" }><code>LoginRequiredMiddleware</code></a>, and public routes opt out explicitly with <code>urls.LoginNotRequired</code>. Argon2id passwords, OIDC, CSRF protection, a built-in admin, typed JSON APIs, and <a href={ "/en/" + p.Version + "/topics/testing/" }><code>apptest</code></a> are all included.</p>
+				</article>
+			</div>
+			<p class="scope-note">PostgreSQL and pure-Go SQLite share the same portable application APIs. River queues and full-text <code>pgsearch</code> require PostgreSQL.</p>
+		</section>
+		<section class="band performance" id="benchmarks" aria-labelledby="bench-title">
+			<div class="section-head">
+				<h2 id="bench-title">Cicadel vs. vanilla Django</h2>
+				<a class="section-link" href={ "/en/" + p.Version + "/howto/benchmarks/#speed-benchmark" }>Full methodology <span aria-hidden="true">→</span></a>
+			</div>
+			<p class="bench-summary">These numbers measure peak 10-second JSON API throughput (higher is better) on 1 vCPU with PostgreSQL 18.4 and offset pagination, with zero errors across more than 5.14 million requests.</p>
+			<table aria-label="Requests per second and p95 latency in milliseconds">
+				<thead>
+					<tr>
+						<th scope="col">Framework</th>
+						<th scope="col">Req/s</th>
+						<th scope="col">p95 (ms)</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range p.Benchmarks {
+						<tr class={ rowHighlightClass(row.Highlighted) }>
+							<th scope="row">{ row.Name } <span>{ row.Config }</span></th>
+							<td class="metric-rps">
+								<div class="rps-cell">
+									if row.Highlighted {
+										<strong class="rps-mult">{ row.Multiplier }×<span class="sr-only"> Django’s throughput, </span></strong>
+									} else {
+										<span class="rps-base">1.0×<span class="sr-only"> baseline, </span></span>
+									}
+									<span class="bar-track" aria-hidden="true"><span class="bar" style={ ui.Style(ui.Prop("--size", ui.Number(row.Size))) }></span></span>
+									<span class="rps-val">{ row.RPSLabel }</span>
+								</div>
+							</td>
+							<td class="metric-p95">{ row.P95Label }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</section>
+		<section class="band" id="documentation" aria-labelledby="docs-title">
+			<h2 id="docs-title">Documentation</h2>
+			<div class="paths">
+				<a href={ "/en/" + p.Version + "/intro/tutorial/" }>
+					<strong class="path-title"><span>Build your first app</span><span class="path-arrow" aria-hidden="true">→</span></strong>
+					<span class="path-desc">Scaffold a project, run a migration, and serve a route.</span>
+				</a>
+				<a href={ "/en/" + p.Version + "/howto/component-authoring/" }>
+					<strong class="path-title"><span>Build typed components</span><span class="path-arrow" aria-hidden="true">→</span></strong>
+					<span class="path-desc">Create <code>.templ</code> or server TSX components with Tailwind CSS v4 and <code>ui/kit</code>.</span>
+				</a>
+				<a href={ "/en/" + p.Version + "/ref/api/" }>
+					<strong class="path-title"><span>Browse the API reference</span><span class="path-arrow" aria-hidden="true">→</span></strong>
+					<span class="path-desc">Look up core packages, CLI commands, and runtime contracts.</span>
+				</a>
+				<a href={ "/en/" + p.Version + "/howto/benchmarks/#speed-benchmark" }>
+					<strong class="path-title"><span>Inspect the benchmarks</span><span class="path-arrow" aria-hidden="true">→</span></strong>
+					<span class="path-desc">Compare seven frameworks on throughput, latency, and boilerplate.</span>
+				</a>
+			</div>
+		</section>
+	</div>
+}
+
+templ sectionBody(p SectionProps) {
+	<div class="page-grid page-grid-wide">
+		<article class="prose doc">
+			<nav class="crumbs" aria-label="Breadcrumb"><a href={ "/en/" + p.Version + "/" }>Docs</a></nav>
+			<h1>{ p.Title }</h1>
+			if p.IntroHTML != "" {
+				@trustedHTML(p.IntroHTML)
+			}
+			<div class="card-grid">
+				for _, card := range p.Cards {
+					<a class="card" href={ card.URL }><span>{ card.Title }</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"></path></svg></a>
+				}
+			</div>
+		</article>
+	</div>
+}
+
+templ guideBody(p GuideProps) {
+	<div class="page-grid">
+		<article class="prose doc">
+			<nav class="crumbs" aria-label="Breadcrumb">
+				<a href={ "/en/" + p.Version + "/" }>Docs</a>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+				<span>{ p.GroupTitle }</span>
+			</nav>
+			<h1 id="page-title">{ p.Title }</h1>
+			@trustedHTML(p.BodyHTML)
+			<nav class="pager" aria-label="Previous and next guides">
+				if p.Prev != nil {
+					<a class="pager-card pager-prev" href={ p.Prev.URL }><small>← Previous</small><span>{ p.Prev.Title }</span></a>
+				} else {
+					<span></span>
+				}
+				if p.Next != nil {
+					<a class="pager-card pager-next" href={ p.Next.URL }><small>Next →</small><span>{ p.Next.Title }</span></a>
+				}
+			</nav>
+			<div class="page-meta">
+				<a href={ "https://github.com/cicadalabsmv/cicadel/blob/" + p.SourceRef + "/" + p.Source }>View source on GitHub</a>
+				<a href={ p.RelPermalink + "index.md" }>View as Markdown</a>
+			</div>
+		</article>
+		<aside class="toc" aria-label="On this page">
+			<div class="toc-inner">
+				if len(p.TOCHTML) > 40 {
+					<p class="toc-title">On this page</p>
+					@trustedHTML(p.TOCHTML)
+				}
+				<div class="toc-actions">
+					<a href={ p.RelPermalink + "index.md" }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5Z"></path><path d="M14 4v5h5"></path></svg>Markdown for agents</a>
+					<a href={ "https://github.com/cicadalabsmv/cicadel/blob/" + p.SourceRef + "/" + p.Source }><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"></path></svg>View source</a>
+					<a href="#top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>Back to top</a>
+				</div>
+			</div>
+		</aside>
+	</div>
+}
+
+templ notFoundBody() {
+	<div class="not-found">
+		<p class="not-found-code">404</p>
+		<h1>This page went dark.</h1>
+		<p>It may have moved, or it may not exist in this version.</p>
+		<a class="button button-primary" href="/en/dev/">Back to the docs →</a>
+	</div>
+}

@@ -22,7 +22,7 @@ The repository has exactly ten root directories:
 - `benchmarks/` — performance and codegen benchmark suites
 - `cmd/cicadel/` — the `cicadel` CLI entrypoint
 - `contrib/` — standalone Go modules sharing `go.work`: `accounts`, `docgen`,
-  `formsets`, `migrations`, `querygen`, `s3`
+  `formsets`, `migrations`, `querygen`, `s3`, `staticsite`
 - `docs/` — public user-facing framework documentation (published via
   `website/` and embedded by `docs/embed.go`) and portable agent skills in
   `docs/skills/`
@@ -37,7 +37,7 @@ The repository has exactly ten root directories:
   `paginate`, `pgsearch`, `redirects`, `response`, `security`, `settings`,
   `signing`, `sitemap`, `static`, `storage`, `templates`, `timezone`, `ui`,
   `uic`, `urls`, `views`, `workflows`)
-- `website/` — Hugo documentation site published to `cicadel.dev`
+- `website/` — Cicadel static documentation site published to `cicadel.dev`
 
 Only `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `README.md`, and `SECURITY.md`
 belong at the repository root as Markdown. Put black-box tests of the root
@@ -93,8 +93,9 @@ package in `internal/cicadeltest/`.
 - **CLI surface (`cmd/cicadel`):** `startproject`, `startapp` (`--api`,
   `--crud`, `--fullstack`), `startpackage`, `generate <crud|component|page>`,
   `workflows <generate|check|backfill>`, `e2e <install|test|record|gallery>`,
-  `ui [new|generate|build|check|list|css]`, `dev` (including browser checks and
-  `dev browser install`), `test`, `verify`, `docs`, `mcp`, and `secretkey`.
+  `ui [new|generate|build|check|list|css]`, `static [build|check|serve]`, `dev`
+  (including browser checks and `dev browser install`), `test`, `verify`,
+  `docs`, `mcp`, and `secretkey`.
 
 ## Deterministic Code Generation & Agentic Development
 
