@@ -827,3 +827,27 @@ manager.AfterMigrate = func(ctx context.Context, app *cicadel.Application, db *g
     return roles.Sync(ctx, db)
 }
 ```
+
+## Model-to-database schema parity checks
+
+Recorded migrations keep schema history explicit, and `migrations.CheckSchemaParity`
+verifies read-only that your compiled GORM model structs (`Models()`) match the
+actual live tables and columns on both PostgreSQL and pure-Go SQLite:
+
+```sh
+go run manage.go check --schema
+go run manage.go check --schema --json
+```
+
+`manage.go check --schema` (and `cicadel verify` whenever a database is
+configured and `--skip-db` is not set) reports structured diagnostics for:
+
+- `missing_table` — a registered model's table does not exist or disagrees with `TableName()`.
+- `missing_column` — a GORM struct field's mapped column (including `gorm:"column:..."`) does not exist on the live table.
+- `column_type_mismatch` — a field's Go/GORM logical type conflicts with the live column type.
+- `nullable_mismatch` — an explicit `not null` / `primaryKey` field maps to a nullable column, or a nullable pointer / `sql.Null*` field maps to a `NOT NULL` column.
+- `primary_key_mismatch` — `primaryKey` tags disagree with the live primary key.
+- `invalid_gorm_default` and `default_mismatch` — broken `gorm:"default:..."` tags or defaults that diverge from the live column default (normalizing PostgreSQL type casts like `'draft'::character varying`, SQLite/PostgreSQL boolean spellings, `CURRENT_TIMESTAMP`/`now()`, and ignoring serial/identity `nextval(...)` primary keys).
+
+In Go tests or custom tooling, call `migrations.CheckSchemaParity(ctx, db, models)`
+or `migrations.CheckRegisteredSchemaParity(ctx, db, app.Models())` directly.

@@ -118,11 +118,12 @@ type Handoff struct {
 
 // E2ELink records a test file reference that exercises a workflow.
 type E2ELink struct {
-	WorkflowID string `json:"workflow_id"`
-	TestName   string `json:"test_name,omitempty"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Kind       string `json:"kind"`
+	WorkflowID             string `json:"workflow_id"`
+	TestName               string `json:"test_name,omitempty"`
+	File                   string `json:"file"`
+	Line                   int    `json:"line"`
+	Kind                   string `json:"kind"`
+	HasMutationInteraction bool   `json:"has_mutation_interaction,omitempty"`
 }
 
 // ValidationError describes a contract violation on a Spec.

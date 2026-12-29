@@ -69,22 +69,29 @@ type scannedFile struct {
 	importsByAlias map[string]string
 }
 
+type crossOriginRedirectHit struct {
+	line   int
+	target string
+}
+
 type funcInfo struct {
-	name           string
-	recvType       string
-	file           string
-	line           int
-	doc            *ast.CommentGroup
-	body           *ast.BlockStmt
-	isHTTPHandler  bool
-	returnsHandler bool
-	hasNoStore     bool
-	isJSONOnly     bool
-	calledHelpers  []string
-	parsedSpec     Spec
-	hasDocSpec     bool
-	mountedByRoute bool
-	consumedByRes  bool
+	name                 string
+	recvType             string
+	file                 string
+	line                 int
+	doc                  *ast.CommentGroup
+	body                 *ast.BlockStmt
+	isHTTPHandler        bool
+	returnsHandler       bool
+	hasNoStore           bool
+	isJSONOnly           bool
+	hasFormActionHelper  bool
+	crossOriginRedirects []crossOriginRedirectHit
+	calledHelpers        []string
+	parsedSpec           Spec
+	hasDocSpec           bool
+	mountedByRoute       bool
+	consumedByRes        bool
 }
 
 type scannedPackage struct {
@@ -110,20 +117,23 @@ type routeContext struct {
 }
 
 type discoveredRoute struct {
-	method           string
-	path             string
-	routeName        string
-	symbol           string
-	file             string
-	line             int
-	module           string
-	loginNotRequired bool
-	spec             *Spec
-	handlerFunc      *funcInfo
-	handlerPkg       *scannedPackage
-	inlineBody       *ast.BlockStmt
-	inlineHasNoStore bool
-	inlineIsJSONOnly bool
+	method                     string
+	path                       string
+	routeName                  string
+	symbol                     string
+	file                       string
+	line                       int
+	module                     string
+	loginNotRequired           bool
+	hasFormActionWrapper       bool
+	spec                       *Spec
+	handlerFunc                *funcInfo
+	handlerPkg                 *scannedPackage
+	inlineBody                 *ast.BlockStmt
+	inlineHasNoStore           bool
+	inlineIsJSONOnly           bool
+	inlineHasFormAction        bool
+	inlineCrossOriginRedirects []crossOriginRedirectHit
 }
 
 type scannedPart struct {
@@ -321,16 +331,22 @@ func ScanDir(dir string) (*Catalog, error) {
 					FixHint:    `Set w.Header().Set("Cache-Control", "no-store") in authenticated HTML handlers (or use views.NewResource).`,
 				})
 			}
+			// Check cross-origin POST form redirect CSP helper for standalone POST handlers.
+			if fn.isHTTPHandler && strings.EqualFold(spec.Method, "POST") && len(fn.crossOriginRedirects) > 0 && !packageFuncHasFormActionHelper(sp, fn) {
+				for _, hit := range fn.crossOriginRedirects {
+					cat.Anomalies = append(cat.Anomalies, makeCrossOriginFormRedirectAnomaly(
+						fn.file, hit.line, spec.ID, spec.Symbol, spec.Method, spec.Path, hit.target,
+					))
+				}
+			}
 		}
 	}
 
-	// Pass 4: scan *_test.go files for E2E traceability links.
+	// Pass 4: scan *_test.go files for E2E traceability links and browser mutation interactions.
 	for _, pkgDir := range pkgDirs {
 		sp := pkgByDir[pkgDir]
-		for _, tf := range sp.testFiles {
-			links := scanTestFileE2E(fset, tf)
-			cat.E2ELinks = append(cat.E2ELinks, links...)
-		}
+		links := scanPackageTestFilesE2E(fset, sp)
+		cat.E2ELinks = append(cat.E2ELinks, links...)
 	}
 
 	finalizeCatalog(cat, scannedParts)
@@ -451,6 +467,8 @@ func indexPackage(fset *token.FileSet, sp *scannedPackage) {
 				if d.Body != nil {
 					fn.hasNoStore = blockSetsNoStore(d.Body, sp.consts)
 					fn.isJSONOnly = blockIsJSONOnly(d.Body)
+					fn.hasFormActionHelper = blockHasFormActionHelper(d.Body, sp.consts)
+					fn.crossOriginRedirects = findCrossOriginRedirects(fset, d.Body, sp.consts)
 					fn.calledHelpers = collectLocalCalls(d.Body)
 				}
 				if parsed, ok := ParseCommentGroup(d.Doc); ok {
@@ -733,6 +751,275 @@ func helperSetsNoStore(sp *scannedPackage, fn *funcInfo, visited map[*funcInfo]b
 		}
 	}
 	return false
+}
+
+func packageFuncHasFormActionHelper(sp *scannedPackage, fn *funcInfo) bool {
+	if fn == nil {
+		return false
+	}
+	if fn.hasFormActionHelper {
+		return true
+	}
+	visited := map[*funcInfo]bool{fn: true}
+	return helperHasFormAction(sp, fn, visited, 0)
+}
+
+func helperHasFormAction(sp *scannedPackage, fn *funcInfo, visited map[*funcInfo]bool, depth int) bool {
+	if depth >= 3 {
+		return false
+	}
+	for _, callee := range fn.calledHelpers {
+		target, ok := sp.funcs[callee]
+		if !ok || visited[target] {
+			continue
+		}
+		visited[target] = true
+		if target.hasFormActionHelper {
+			return true
+		}
+		if helperHasFormAction(sp, target, visited, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+func blockHasFormActionHelper(body *ast.BlockStmt, consts map[string]string) bool {
+	if body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if sel := callSelector(x.Fun); sel != nil {
+				switch sel.Sel.Name {
+				case "SetFormAction", "AllowFormRedirect", "AllowCrossOriginFormAction", "WithFormAction", "WithFormActionFunc", "UpdateCSPFormAction":
+					found = true
+					return false
+				}
+			} else if id, ok := x.Fun.(*ast.Ident); ok {
+				switch id.Name {
+				case "SetFormAction", "AllowFormRedirect", "AllowCrossOriginFormAction", "WithFormAction", "WithFormActionFunc", "UpdateCSPFormAction":
+					found = true
+					return false
+				}
+			}
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				if s, err := strconv.Unquote(x.Value); err == nil {
+					if strings.Contains(strings.ToLower(s), "form-action") {
+						found = true
+						return false
+					}
+				}
+			}
+		case *ast.Ident:
+			if v, ok := consts[x.Name]; ok && strings.Contains(strings.ToLower(v), "form-action") {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func hasSafeLocalPathPrefix(s string) bool {
+	return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "/\\")
+}
+
+func isProvablyLocalRedirectExpr(expr ast.Expr, consts map[string]string, localSafe map[string]bool) bool {
+	if expr == nil {
+		return false
+	}
+	switch e := expr.(type) {
+	case *ast.ParenExpr:
+		return isProvablyLocalRedirectExpr(e.X, consts, localSafe)
+	case *ast.BasicLit:
+		if s, ok := evalStringExpr(e, consts); ok {
+			return hasSafeLocalPathPrefix(s)
+		}
+		return false
+	case *ast.Ident:
+		if v, ok := consts[e.Name]; ok {
+			return hasSafeLocalPathPrefix(v)
+		}
+		return localSafe[e.Name]
+	case *ast.BinaryExpr:
+		if e.Op == token.ADD {
+			if s, ok := evalStringExpr(e, consts); ok {
+				return hasSafeLocalPathPrefix(s)
+			}
+			return isProvablyLocalRedirectExpr(e.X, consts, localSafe)
+		}
+		return false
+	case *ast.SelectorExpr:
+		// r.URL.Path is always a same-origin path.
+		if e.Sel.Name == "Path" {
+			if inner, ok := e.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
+				return true
+			}
+		}
+		return false
+	case *ast.CallExpr:
+		if sel := callSelector(e.Fun); sel != nil {
+			switch sel.Sel.Name {
+			case "Sprintf":
+				if len(e.Args) >= 1 {
+					if formatStr, ok := evalStringExpr(e.Args[0], consts); ok {
+						return hasSafeLocalPathPrefix(formatStr)
+					}
+				}
+			case "Reverse":
+				// Cicadel's URL reverser always produces local paths.
+				return true
+			case "RequestURI":
+				if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
+					return true
+				}
+			case "Join":
+				if len(e.Args) >= 1 {
+					if id, ok := sel.X.(*ast.Ident); ok && (id.Name == "path" || id.Name == "filepath") {
+						return isProvablyLocalRedirectExpr(e.Args[0], consts, localSafe)
+					}
+				}
+			}
+		}
+		return false
+	}
+	return false
+}
+
+func findCrossOriginRedirects(fset *token.FileSet, body *ast.BlockStmt, consts map[string]string) []crossOriginRedirectHit {
+	if body == nil {
+		return nil
+	}
+	// Track simple local variable assignments so local-only variables like
+	// `next := "/items/" + id` do not false-positive, while any variable
+	// assigned a dynamic or external value in any branch fails safe.
+	localSafe := map[string]bool{}
+	localUnsafe := map[string]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch s := n.(type) {
+		case *ast.AssignStmt:
+			for i, rhs := range s.Rhs {
+				if i >= len(s.Lhs) {
+					continue
+				}
+				id, ok := s.Lhs[i].(*ast.Ident)
+				if !ok || id.Name == "_" {
+					continue
+				}
+				if isProvablyLocalRedirectExpr(rhs, consts, localSafe) {
+					if !localUnsafe[id.Name] {
+						localSafe[id.Name] = true
+					}
+				} else {
+					localUnsafe[id.Name] = true
+					delete(localSafe, id.Name)
+				}
+			}
+		case *ast.ValueSpec:
+			for i, val := range s.Values {
+				if i >= len(s.Names) {
+					continue
+				}
+				name := s.Names[i].Name
+				if name == "_" {
+					continue
+				}
+				if isProvablyLocalRedirectExpr(val, consts, localSafe) {
+					if !localUnsafe[name] {
+						localSafe[name] = true
+					}
+				} else {
+					localUnsafe[name] = true
+					delete(localSafe, name)
+				}
+			}
+		}
+		return true
+	})
+
+	var hits []crossOriginRedirectHit
+	ast.Inspect(body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) < 3 {
+			return true
+		}
+		sel := callSelector(call.Fun)
+		if sel == nil || sel.Sel.Name != "Redirect" {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || id.Name != "http" {
+			return true
+		}
+		targetExpr := call.Args[2]
+		if isProvablyLocalRedirectExpr(targetExpr, consts, localSafe) {
+			return true
+		}
+		hits = append(hits, crossOriginRedirectHit{
+			line:   fset.Position(call.Pos()).Line,
+			target: summarizeExpr(targetExpr, consts),
+		})
+		return true
+	})
+	return hits
+}
+
+func summarizeExpr(expr ast.Expr, consts map[string]string) string {
+	if s, ok := evalStringExpr(expr, consts); ok {
+		return strconv.Quote(s)
+	}
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		if x, ok := e.X.(*ast.Ident); ok {
+			return x.Name + "." + e.Sel.Name
+		}
+		return e.Sel.Name
+	case *ast.CallExpr:
+		if sel := callSelector(e.Fun); sel != nil {
+			if x, ok := sel.X.(*ast.Ident); ok {
+				return x.Name + "." + sel.Sel.Name + "(...)"
+			}
+			return sel.Sel.Name + "(...)"
+		}
+		if id, ok := e.Fun.(*ast.Ident); ok {
+			return id.Name + "(...)"
+		}
+	}
+	return "dynamic redirect URL"
+}
+
+func makeCrossOriginFormRedirectAnomaly(file string, line int, workflowID, symbol, method, path, target string) Anomaly {
+	route := strings.TrimSpace(method + " " + path)
+	desc := symbol
+	switch {
+	case route != "" && symbol != "":
+		desc = fmt.Sprintf("%s (%s)", route, symbol)
+	case route != "":
+		desc = route
+	case symbol == "":
+		desc = formatSourceLoc(file, line)
+	}
+	return Anomaly{
+		Code:       CodeCrossOriginFormRedirect,
+		File:       file,
+		Line:       line,
+		WorkflowID: workflowID,
+		Symbol:     symbol,
+		Method:     method,
+		Path:       path,
+		Message:    fmt.Sprintf("POST handler %s calls http.Redirect with non-local/external target (%s) without calling a Cicadel form-action CSP helper", desc, target),
+		FixHint:    "In CSP Level 3 browsers, form-action 'self' blocks 302/303 cross-origin redirects returned from POST forms (OAuth consent, Stripe Checkout, SSO). Call security.AllowFormRedirect(w, targetURL) or security.SetFormAction(w, origins...) before http.Redirect, or wrap the route with security.AllowCrossOriginFormAction(origins...) / security.WithFormActionFunc(handler, origins...).",
+	}
 }
 
 func scanPackageRoutesAndResources(fset *token.FileSet, sp *scannedPackage, pkgsByName map[string][]*scannedPackage, cat *Catalog, parts *[]scannedPart) {
@@ -1239,12 +1526,15 @@ func extractDiscoveredRoute(
 		loginNotRequired: ctx.loginNotRequired,
 	}
 
-	// Resolve handler expression.
-	handlerExpr := call.Args[3]
+	// Resolve handler expression, unwrapping explicit form-action CSP wrappers.
+	handlerExpr, hasFormActionWrap := unwrapFormActionWrapper(call.Args[3])
+	dr.hasFormActionWrapper = hasFormActionWrap
 	if fl, ok := handlerExpr.(*ast.FuncLit); ok {
 		dr.inlineBody = fl.Body
 		dr.inlineHasNoStore = blockSetsNoStore(fl.Body, sp.consts)
 		dr.inlineIsJSONOnly = blockIsJSONOnly(fl.Body)
+		dr.inlineHasFormAction = blockHasFormActionHelper(fl.Body, sp.consts)
+		dr.inlineCrossOriginRedirects = findCrossOriginRedirects(fset, fl.Body, sp.consts)
 	} else {
 		fn, sym, targetPkg := resolveHandlerFunc(sf, sp, pkgsByName, handlerExpr)
 		dr.symbol = sym
@@ -1278,6 +1568,39 @@ func extractDiscoveredRoute(
 	}
 
 	return dr
+}
+
+func unwrapFormActionWrapper(expr ast.Expr) (ast.Expr, bool) {
+	if expr == nil {
+		return nil, false
+	}
+	switch e := expr.(type) {
+	case *ast.ParenExpr:
+		return unwrapFormActionWrapper(e.X)
+	case *ast.SelectorExpr:
+		// security.WithFormAction(h, ...).ServeHTTP or security.AllowCrossOriginFormAction(...)(h).ServeHTTP
+		if e.Sel.Name == "ServeHTTP" {
+			if inner, ok := unwrapFormActionWrapper(e.X); ok {
+				return inner, true
+			}
+		}
+	case *ast.CallExpr:
+		if sel := callSelector(e.Fun); sel != nil {
+			switch sel.Sel.Name {
+			case "WithFormAction", "WithFormActionFunc":
+				if len(e.Args) >= 1 {
+					return e.Args[0], true
+				}
+			}
+		}
+		// security.AllowCrossOriginFormAction(...)(handler)
+		if innerCall, ok := e.Fun.(*ast.CallExpr); ok && len(e.Args) == 1 {
+			if sel := callSelector(innerCall.Fun); sel != nil && sel.Sel.Name == "AllowCrossOriginFormAction" {
+				return e.Args[0], true
+			}
+		}
+	}
+	return expr, false
 }
 
 func resolveHandlerFunc(
@@ -1347,8 +1670,9 @@ func finalizeDiscoveredRoute(sp *scannedPackage, dr *discoveredRoute, cat *Catal
 			u.HandlerLine = dr.handlerFunc.line
 		}
 		cat.Unannotated = append(cat.Unannotated, u)
-		// Even without a workflow spec, check authenticated HTML no-store when body is available.
+		// Even without a workflow spec, check authenticated HTML no-store and cross-origin POST redirects.
 		checkRouteNoStore(sp, dr, "", false, cat)
+		checkRouteCrossOriginFormRedirect(sp, dr, "", cat)
 		return
 	}
 
@@ -1435,7 +1759,42 @@ func finalizeDiscoveredRoute(sp *scannedPackage, dr *discoveredRoute, cat *Catal
 	}
 
 	checkRouteNoStore(sp, dr, spec.ID, hasPublic, cat)
+	checkRouteCrossOriginFormRedirect(sp, dr, spec.ID, cat)
 	cat.Workflows = append(cat.Workflows, spec)
+}
+
+func checkRouteCrossOriginFormRedirect(sp *scannedPackage, dr *discoveredRoute, workflowID string, cat *Catalog) {
+	if !strings.EqualFold(dr.method, "POST") {
+		return
+	}
+	if dr.hasFormActionWrapper {
+		return
+	}
+	if dr.handlerFunc != nil {
+		if len(dr.handlerFunc.crossOriginRedirects) == 0 {
+			return
+		}
+		targetPkg := sp
+		if dr.handlerPkg != nil {
+			targetPkg = dr.handlerPkg
+		}
+		if packageFuncHasFormActionHelper(targetPkg, dr.handlerFunc) {
+			return
+		}
+		for _, hit := range dr.handlerFunc.crossOriginRedirects {
+			cat.Anomalies = append(cat.Anomalies, makeCrossOriginFormRedirectAnomaly(
+				dr.handlerFunc.file, hit.line, workflowID, dr.symbol, dr.method, dr.path, hit.target,
+			))
+		}
+		return
+	}
+	if dr.inlineBody != nil && len(dr.inlineCrossOriginRedirects) > 0 && !dr.inlineHasFormAction {
+		for _, hit := range dr.inlineCrossOriginRedirects {
+			cat.Anomalies = append(cat.Anomalies, makeCrossOriginFormRedirectAnomaly(
+				dr.file, hit.line, workflowID, dr.routeName, dr.method, dr.path, hit.target,
+			))
+		}
+	}
 }
 
 func checkRouteNoStore(sp *scannedPackage, dr *discoveredRoute, workflowID string, isPublicRole bool, cat *Catalog) {
@@ -1794,6 +2153,137 @@ func summarizeResourceAuth(hasScope, hasPolicy, hasAuthorize, hasCSRF bool) stri
 	return "views.Resource (" + strings.Join(parts, " + ") + ")"
 }
 
+var browserMutationMethods = map[string]bool{
+	"Click":         true,
+	"Fill":          true,
+	"FillForm":      true,
+	"SelectOption":  true,
+	"Submit":        true,
+	"SubmitForm":    true,
+	"ConfirmAction": true,
+	"PressKey":      true,
+	"InsertText":    true,
+	"ClickAt":       true,
+}
+
+type testFuncInfo struct {
+	name             string
+	recvType         string
+	file             string
+	hasDirectMutCall bool
+	calledHelpers    []string
+}
+
+func (f *testFuncInfo) symbolName() string {
+	if f.recvType != "" {
+		return f.recvType + "." + f.name
+	}
+	return f.name
+}
+
+func blockHasBrowserMutation(body *ast.BlockStmt) bool {
+	if body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if sel := callSelector(call.Fun); sel != nil {
+			if browserMutationMethods[sel.Sel.Name] {
+				found = true
+				return false
+			}
+		} else if id, ok := call.Fun.(*ast.Ident); ok {
+			if browserMutationMethods[id.Name] {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func testFuncHasMutation(funcs map[string]*testFuncInfo, name string, visited map[*testFuncInfo]bool, depth int) bool {
+	if depth >= 6 || name == "" {
+		return false
+	}
+	fn, ok := funcs[name]
+	if !ok || fn == nil || visited[fn] {
+		return false
+	}
+	visited[fn] = true
+	if fn.hasDirectMutCall {
+		return true
+	}
+	for _, callee := range fn.calledHelpers {
+		if testFuncHasMutation(funcs, callee, visited, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+func scanPackageTestFilesE2E(fset *token.FileSet, sp *scannedPackage) []E2ELink {
+	if len(sp.testFiles) == 0 {
+		return nil
+	}
+	testFuncs := map[string]*testFuncInfo{}
+	funcsByFile := map[string][]*testFuncInfo{}
+	for _, tf := range sp.testFiles {
+		for _, decl := range tf.astFile.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			info := &testFuncInfo{
+				name:             fd.Name.Name,
+				recvType:         receiverTypeName(fd.Recv),
+				file:             tf.relPath,
+				hasDirectMutCall: blockHasBrowserMutation(fd.Body),
+				calledHelpers:    collectLocalCalls(fd.Body),
+			}
+			key := info.symbolName()
+			testFuncs[key] = info
+			if info.recvType != "" {
+				if _, exists := testFuncs[info.name]; !exists {
+					testFuncs[info.name] = info
+				}
+			}
+			funcsByFile[tf.relPath] = append(funcsByFile[tf.relPath], info)
+		}
+	}
+
+	var links []E2ELink
+	for _, tf := range sp.testFiles {
+		fileLinks := scanTestFileE2E(fset, tf)
+		for i := range fileLinks {
+			link := &fileLinks[i]
+			if link.Kind != E2EKindBrowser && link.Kind != E2EKindComment {
+				continue
+			}
+			if link.TestName != "" {
+				link.HasMutationInteraction = testFuncHasMutation(testFuncs, link.TestName, map[*testFuncInfo]bool{}, 0)
+			} else {
+				for _, fn := range funcsByFile[tf.relPath] {
+					if strings.HasPrefix(fn.name, "Test") && testFuncHasMutation(testFuncs, fn.symbolName(), map[*testFuncInfo]bool{}, 0) {
+						link.HasMutationInteraction = true
+						break
+					}
+				}
+			}
+		}
+		links = append(links, fileLinks...)
+	}
+	return links
+}
+
 func scanTestFileE2E(fset *token.FileSet, tf *scannedFile) []E2ELink {
 	var links []E2ELink
 
@@ -2050,18 +2540,28 @@ func finalizeCatalog(cat *Catalog, scannedParts []scannedPart) {
 		hasPublic := slices.Contains(parent.Roles, "public")
 		if part.dr != nil {
 			checkRouteNoStore(part.sp, part.dr, parent.ID, hasPublic, cat)
-		} else if part.fn != nil && part.fn.isHTTPHandler && !hasPublic && !strings.HasPrefix(part.spec.Path, "/api/") && !part.fn.isJSONOnly && !packageFuncHasNoStore(part.sp, part.fn) {
-			cat.Anomalies = append(cat.Anomalies, Anomaly{
-				Code:       CodeMissingNoStore,
-				File:       part.fn.file,
-				Line:       part.fn.line,
-				WorkflowID: parent.ID,
-				Symbol:     part.spec.Symbol,
-				Method:     part.spec.Method,
-				Path:       part.spec.Path,
-				Message:    fmt.Sprintf("authenticated HTML handler %s does not set Cache-Control: no-store", part.spec.Symbol),
-				FixHint:    `Set w.Header().Set("Cache-Control", "no-store") in authenticated HTML handlers (or use views.NewResource).`,
-			})
+			checkRouteCrossOriginFormRedirect(part.sp, part.dr, parent.ID, cat)
+		} else if part.fn != nil {
+			if part.fn.isHTTPHandler && !hasPublic && !strings.HasPrefix(part.spec.Path, "/api/") && !part.fn.isJSONOnly && !packageFuncHasNoStore(part.sp, part.fn) {
+				cat.Anomalies = append(cat.Anomalies, Anomaly{
+					Code:       CodeMissingNoStore,
+					File:       part.fn.file,
+					Line:       part.fn.line,
+					WorkflowID: parent.ID,
+					Symbol:     part.spec.Symbol,
+					Method:     part.spec.Method,
+					Path:       part.spec.Path,
+					Message:    fmt.Sprintf("authenticated HTML handler %s does not set Cache-Control: no-store", part.spec.Symbol),
+					FixHint:    `Set w.Header().Set("Cache-Control", "no-store") in authenticated HTML handlers (or use views.NewResource).`,
+				})
+			}
+			if part.fn.isHTTPHandler && strings.EqualFold(part.spec.Method, "POST") && len(part.fn.crossOriginRedirects) > 0 && !packageFuncHasFormActionHelper(part.sp, part.fn) {
+				for _, hit := range part.fn.crossOriginRedirects {
+					cat.Anomalies = append(cat.Anomalies, makeCrossOriginFormRedirectAnomaly(
+						part.fn.file, hit.line, parent.ID, part.spec.Symbol, part.spec.Method, part.spec.Path, hit.target,
+					))
+				}
+			}
 		}
 	}
 	for i := range cat.Workflows {
@@ -2167,14 +2667,17 @@ func dedupeAndSortE2ELinks(links []E2ELink) []E2ELink {
 		line           int
 		kind           string
 	}
-	seen := make(map[key]bool, len(links))
+	seen := make(map[key]int, len(links))
 	out := make([]E2ELink, 0, len(links))
 	for _, l := range links {
 		k := key{l.WorkflowID, l.TestName, l.File, l.Line, l.Kind}
-		if seen[k] {
+		if idx, exists := seen[k]; exists {
+			if l.HasMutationInteraction {
+				out[idx].HasMutationInteraction = true
+			}
 			continue
 		}
-		seen[k] = true
+		seen[k] = len(out)
 		out = append(out, l)
 	}
 	sort.Slice(out, func(i, j int) bool {

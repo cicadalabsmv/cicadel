@@ -247,9 +247,11 @@ go tool cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--lim
   `unchanged`).
 - `workflows check` compares freshly rendered Markdown against disk and checks
   spec contracts, duplicate IDs, unknown part targets, unknown E2E references,
-  unannotated routes or resources, coverage gaps, and pre-E2E RBAC/parity
-  anomalies. When backfill work remains, it also prints a concise `backfill:`
-  summary pointing to `cicadel workflows backfill`.
+  unannotated routes or resources, coverage gaps, browser mutation interaction
+  coverage for `POST`/`PUT`/`PATCH`/`DELETE`/`CRUD` workflows, cross-origin
+  `POST` redirect CSP helpers, and pre-E2E RBAC/parity anomalies. When backfill
+  work remains, it also prints a concise `backfill:` summary pointing to
+  `cicadel workflows backfill`.
 - `workflows backfill` is a read-only, deterministic roadmap command that
   groups remaining unconnected views by module (showing both route registration
   and view handler `file:line` locations plus existing workflow IDs in that
@@ -299,6 +301,8 @@ go tool cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--lim
 | `workflow:missing_csrf` | Warning (`--strict`: Error) | Pre-E2E RBAC anomaly: `views.ResourceConfig` is missing `CSRFToken`. |
 | `workflow:missing_no_store` | Warning (`--strict`: Error) | Pre-E2E parity anomaly: authenticated non-API HTML handler does not set `Cache-Control: no-store`. |
 | `workflow:public_role_mismatch` | Warning (`--strict`: Error) | Pre-E2E parity anomaly: `role=public` is declared on a login-required route, or `urls.LoginNotRequired` is set without `role=public`. |
+| `workflow:e2e_no_mutation_interaction` | Warning (`--strict`: Error) | A workflow owns one or more mutation routes (`POST`/`PUT`/`PATCH`/`DELETE`, `CRUD` resource, or custom action), but its linked browser E2E test(s) perform zero browser interaction calls (`Click`, `Fill`, `FillForm`, `SelectOption`, `Submit`, `SubmitForm`, `ConfirmAction`, `PressKey`, `InsertText`, `ClickAt`). Read-only `GET` workflows never trigger this check. |
+| `workflow:cross_origin_form_redirect` | Warning (`--strict`: Error) | A `POST` handler calls `http.Redirect` with a non-local or external URL without calling a Cicadel `form-action` CSP helper (`security.AllowFormRedirect`, `security.SetFormAction`, `security.AllowCrossOriginFormAction`, `security.WithFormAction`, or `security.WithFormActionFunc`), which CSP Level 3 `form-action 'self'` blocks in modern browsers. See [Cross-origin POST form redirects](security-headers.md#cross-origin-post-form-redirects-oauth-stripe-samlsso). |
 
 ## Upgrading & backfilling an existing Cicadel repository
 

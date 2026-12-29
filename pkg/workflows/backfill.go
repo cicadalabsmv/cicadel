@@ -66,17 +66,30 @@ type BackfillModuleGroup struct {
 
 // BackfillUncovered describes a declared workflow that lacks Full browser E2E coverage.
 type BackfillUncovered struct {
-	ID        string     `json:"id"`
-	Roles     []string   `json:"roles,omitempty"`
-	Title     string     `json:"title,omitempty"`
-	Story     string     `json:"story,omitempty"`
-	Module    string     `json:"module,omitempty"`
-	Method    string     `json:"method,omitempty"`
-	Path      string     `json:"path,omitempty"`
-	File      string     `json:"file,omitempty"`
-	Line      int        `json:"line,omitempty"`
-	Coverage  string     `json:"coverage"`
-	Endpoints []Endpoint `json:"endpoints,omitempty"`
+	ID                string     `json:"id"`
+	Roles             []string   `json:"roles,omitempty"`
+	Title             string     `json:"title,omitempty"`
+	Story             string     `json:"story,omitempty"`
+	Module            string     `json:"module,omitempty"`
+	Method            string     `json:"method,omitempty"`
+	Path              string     `json:"path,omitempty"`
+	File              string     `json:"file,omitempty"`
+	Line              int        `json:"line,omitempty"`
+	Coverage          string     `json:"coverage"`
+	Endpoints         []Endpoint `json:"endpoints,omitempty"`
+	MutationEndpoints []string   `json:"mutation_endpoints,omitempty"`
+}
+
+// BackfillMutationGap describes a workflow that has linked browser E2E test(s)
+// but zero browser mutation/interaction calls exercising its mutation route(s).
+type BackfillMutationGap struct {
+	ID                string   `json:"id"`
+	Title             string   `json:"title,omitempty"`
+	Module            string   `json:"module,omitempty"`
+	File              string   `json:"file,omitempty"`
+	Line              int      `json:"line,omitempty"`
+	LinkedTests       []string `json:"linked_tests,omitempty"`
+	MutationEndpoints []string `json:"mutation_endpoints"`
 }
 
 // BackfillNextStep identifies the single highest-priority next action in the
@@ -101,6 +114,7 @@ type BackfillReport struct {
 	NextStep       BackfillNextStep      `json:"next_step"`
 	Modules        []BackfillModuleGroup `json:"modules,omitempty"`
 	Uncovered      []BackfillUncovered   `json:"uncovered,omitempty"`
+	MutationGaps   []BackfillMutationGap `json:"mutation_gaps,omitempty"`
 	Errors         []Finding             `json:"errors,omitempty"`
 	AnomalySummary int                   `json:"anomaly_count,omitempty"`
 }
@@ -242,28 +256,42 @@ func BuildBackfillReport(opts BackfillOptions) (BackfillReport, error) {
 		})
 	}
 
-	// Collect uncovered workflows (respecting --module and --limit).
+	// Collect uncovered workflows and E2E mutation gaps (respecting --module and --limit).
 	var allUncovered []BackfillUncovered
+	var allMutationGaps []BackfillMutationGap
 	for _, w := range cat.Workflows {
-		if w.E2ECoverage == CoverageFull {
-			continue
-		}
 		mod := firstNonEmpty(w.Module, "app")
 		if opts.Module != "" && mod != opts.Module {
 			continue
 		}
+		muts := workflowMutationEndpoints(w)
+		if w.E2ECoverage == CoverageFull {
+			if len(muts) > 0 && !workflowHasBrowserMutation(w) {
+				allMutationGaps = append(allMutationGaps, BackfillMutationGap{
+					ID:                w.ID,
+					Title:             w.Title,
+					Module:            mod,
+					File:              w.File,
+					Line:              w.Line,
+					LinkedTests:       linkedBrowserTestNames(w),
+					MutationEndpoints: muts,
+				})
+			}
+			continue
+		}
 		allUncovered = append(allUncovered, BackfillUncovered{
-			ID:        w.ID,
-			Roles:     slices.Clone(w.Roles),
-			Title:     w.Title,
-			Story:     w.Story,
-			Module:    mod,
-			Method:    w.Method,
-			Path:      w.Path,
-			File:      w.File,
-			Line:      w.Line,
-			Coverage:  firstNonEmpty(w.E2ECoverage, CoverageNone),
-			Endpoints: slices.Clone(w.Endpoints),
+			ID:                w.ID,
+			Roles:             slices.Clone(w.Roles),
+			Title:             w.Title,
+			Story:             w.Story,
+			Module:            mod,
+			Method:            w.Method,
+			Path:              w.Path,
+			File:              w.File,
+			Line:              w.Line,
+			Coverage:          firstNonEmpty(w.E2ECoverage, CoverageNone),
+			Endpoints:         slices.Clone(w.Endpoints),
+			MutationEndpoints: muts,
 		})
 	}
 	sort.Slice(allUncovered, func(i, j int) bool {
@@ -272,9 +300,19 @@ func BuildBackfillReport(opts BackfillOptions) (BackfillReport, error) {
 		}
 		return allUncovered[i].File < allUncovered[j].File
 	})
+	sort.Slice(allMutationGaps, func(i, j int) bool {
+		if allMutationGaps[i].ID != allMutationGaps[j].ID {
+			return allMutationGaps[i].ID < allMutationGaps[j].ID
+		}
+		return allMutationGaps[i].File < allMutationGaps[j].File
+	})
 	shownUncovered := allUncovered
 	if opts.Limit > 0 && len(shownUncovered) > opts.Limit {
 		shownUncovered = shownUncovered[:opts.Limit]
+	}
+	shownMutationGaps := allMutationGaps
+	if opts.Limit > 0 && len(shownMutationGaps) > opts.Limit {
+		shownMutationGaps = shownMutationGaps[:opts.Limit]
 	}
 
 	// Collect hard errors so agents see contract/target errors immediately.
@@ -295,6 +333,7 @@ func BuildBackfillReport(opts BackfillOptions) (BackfillReport, error) {
 		NextStep:       nextStep,
 		Modules:        groups,
 		Uncovered:      shownUncovered,
+		MutationGaps:   shownMutationGaps,
 		Errors:         hardErrors,
 		AnomalySummary: len(cat.Anomalies),
 	}, nil
@@ -374,7 +413,7 @@ func computeBackfillNextStep(
 		return BackfillNextStep{
 			Phase:    "fix_anomalies",
 			Summary:  fmt.Sprintf("Resolve %d error(s) and %d warning(s) reported by workflows check", progress.Errors, progress.Warnings),
-			Guidance: "Fix remaining workflow spec contract errors, unknown workflow part/E2E targets, or pre-E2E RBAC/parity anomalies (Scope, Policy/Authorize, CSRFToken, Cache-Control: no-store, LoginNotRequired parity).",
+			Guidance: "Fix remaining workflow spec contract errors, unknown workflow part/E2E targets, browser E2E mutation gaps (workflow:e2e_no_mutation_interaction), cross-origin POST redirect CSP helpers (workflow:cross_origin_form_redirect), or pre-E2E RBAC/parity anomalies (Scope, Policy/Authorize, CSRFToken, Cache-Control: no-store, LoginNotRequired parity).",
 			Command:  "cicadel workflows check --strict",
 		}
 	}
@@ -515,6 +554,28 @@ func FormatBackfillText(w io.Writer, rep BackfillReport) error {
 				if _, err := fmt.Fprintf(w, "      part: %s%s (%s)\n", firstNonEmpty(epRoute, ep.Symbol), step, epLoc); err != nil {
 					return err
 				}
+			}
+			if len(u.MutationEndpoints) > 0 {
+				if _, err := fmt.Fprintf(w, "      mutations to exercise in Chrome: %s\n", strings.Join(u.MutationEndpoints, ", ")); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	// Browser E2E mutation interaction gaps section.
+	if len(rep.MutationGaps) > 0 {
+		if _, err := fmt.Fprintf(w, "\nE2E mutation gaps (%d workflow(s) missing browser form/mutation interaction):\n", len(rep.MutationGaps)); err != nil {
+			return err
+		}
+		for _, g := range rep.MutationGaps {
+			loc := formatSourceLoc(g.File, g.Line)
+			tests := strings.Join(g.LinkedTests, ", ")
+			if tests == "" {
+				tests = "linked E2E test"
+			}
+			if _, err := fmt.Fprintf(w, "  - %s (%s) [%s] — exercise in Chrome: %s\n", g.ID, loc, tests, strings.Join(g.MutationEndpoints, ", ")); err != nil {
+				return err
 			}
 		}
 	}

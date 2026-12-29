@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 
 	"github.com/cicadalabsmv/cicadel"
+	"github.com/cicadalabsmv/cicadel/contrib/migrations"
 )
 
 // UsageError distinguishes invalid invocation from a runtime failure.
@@ -101,7 +103,7 @@ var builtinHelp = map[string]string{
 	"collectstatic":    "collectstatic [--compress] DIRECTORY: write hashed app static files, optional .gz sidecars and manifest.json offline for a CDN or proxy.",
 	"findstatic":       "findstatic [--json] [QUERY...]: locate published app static files and their hashed URLs offline.",
 	"help":             "help [COMMAND]: list commands or show command help.",
-	"check":            "check [--deploy] [--skip-db] [--json] [--fail-level info|warning|error]: run read-only configuration checks. --skip-db runs them without connecting to PostgreSQL; an unreachable database is otherwise reported as database:connection beside the other findings.",
+	"check":            "check [--deploy] [--schema] [--skip-db] [--json] [--fail-level info|warning|error]: run read-only configuration checks. --schema compares registered GORM models against the live PostgreSQL or SQLite schema. --skip-db runs checks without connecting to the database; an unreachable database is otherwise reported as database:connection beside the other findings.",
 	"apps":             "apps [--json]: list registered apps in dependency order with their settings, emitted events and event subscriptions.",
 	"routes":           "routes [--json] [--app NAME] [--skip-db]: list registered HTTP routes with methods, paths, names, owning app and path parameters.",
 	"describe":         "describe [--json] [--skip-db]: output a compact, secret-redacted project manifest of apps, routes, models, migrations, API endpoints, settings and commands.",
@@ -123,6 +125,7 @@ func (m Manager) check(ctx context.Context, args []string, output io.Writer) err
 	flags := flag.NewFlagSet("check", flag.ContinueOnError)
 	flags.SetOutput(output)
 	deploy := flags.Bool("deploy", false, "include deployment checks")
+	schemaCheck := flags.Bool("schema", false, "verify registered models match the live database schema")
 	jsonOutput := flags.Bool("json", false, "emit structured diagnostics")
 	level := flags.String("fail-level", "error", "minimum failing severity: info, warning, error")
 	skipDB := flags.Bool("skip-db", false, "skip database checks; run configuration checks without PostgreSQL")
@@ -151,6 +154,12 @@ func (m Manager) check(ctx context.Context, args []string, output io.Writer) err
 	default:
 		if err = m.checkDatabase(); err != nil {
 			messages = append(messages, cicadel.CheckMessage{ID: "database:provider", Severity: cicadel.Error, Message: err.Error()})
+		} else if *schemaCheck {
+			schemaMsgs, schemaErr := m.checkSchemaParity(ctx)
+			if schemaErr != nil {
+				return schemaErr
+			}
+			messages = append(messages, schemaMsgs...)
 		}
 	}
 	failed := false
@@ -185,4 +194,59 @@ func (m Manager) check(ctx context.Context, args []string, output io.Writer) err
 		return fmt.Errorf("system checks failed")
 	}
 	return nil
+}
+
+func (m Manager) checkSchemaParity(ctx context.Context) ([]cicadel.CheckMessage, error) {
+	allModels := m.App.Models()
+	if len(allModels) == 0 {
+		return nil, nil
+	}
+	appAliases := map[string]string{}
+	for _, app := range m.App.InstalledApps() {
+		alias := app.DatabaseAlias
+		if alias == "" {
+			alias = "default"
+		}
+		appAliases[app.Name] = alias
+	}
+	modelsByAlias := map[string][]cicadel.RegisteredModel{}
+	for _, model := range allModels {
+		alias := appAliases[model.App]
+		if alias == "" {
+			alias = "default"
+		}
+		modelsByAlias[alias] = append(modelsByAlias[alias], model)
+	}
+	aliases := make([]string, 0, len(modelsByAlias))
+	for alias := range modelsByAlias {
+		aliases = append(aliases, alias)
+	}
+	sort.Strings(aliases)
+
+	var messages []cicadel.CheckMessage
+	for _, alias := range aliases {
+		db, err := m.databaseFor(alias)
+		if err != nil {
+			messages = append(messages, cicadel.CheckMessage{
+				ID:       "database:schema:unavailable",
+				Severity: cicadel.Error,
+				Message:  fmt.Sprintf("schema parity check for database alias %q: %v", alias, err),
+				Hint:     "Configure DATABASE_URL or run check --skip-db for configuration checks only.",
+			})
+			continue
+		}
+		findings, err := migrations.CheckRegisteredSchemaParity(ctx, db, modelsByAlias[alias])
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range findings {
+			messages = append(messages, cicadel.CheckMessage{
+				ID:       "database:schema:" + f.Kind,
+				Severity: cicadel.Error,
+				Message:  f.Message,
+				Hint:     f.FixHint,
+			})
+		}
+	}
+	return messages, nil
 }

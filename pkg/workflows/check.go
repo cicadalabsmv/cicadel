@@ -16,22 +16,24 @@ const (
 
 // Diagnostic codes emitted by ValidateSpec, ScanDir, and Check.
 const (
-	CodeInvalidID          = "workflow:invalid_id"
-	CodeDuplicateID        = "workflow:duplicate_id"
-	CodeInvalidStory       = "workflow:invalid_story"
-	CodeInvalidRole        = "workflow:invalid_role"
-	CodeInvalidCadence     = "workflow:invalid_cadence"
-	CodeUnknownE2EID       = "workflow:unknown_e2e_id"
-	CodeUnknownPartTarget  = "workflow:unknown_part_target"
-	CodeDocsStale          = "workflow:docs_stale"
-	CodeMissingSpec        = "workflow:missing_spec"
-	CodeUncoveredE2E       = "workflow:uncovered_e2e"
-	CodeDocsMissing        = "workflow:docs_missing"
-	CodeMissingScope       = "workflow:missing_scope"
-	CodeMissingAuth        = "workflow:missing_auth"
-	CodeMissingCSRF        = "workflow:missing_csrf"
-	CodeMissingNoStore     = "workflow:missing_no_store"
-	CodePublicRoleMismatch = "workflow:public_role_mismatch"
+	CodeInvalidID               = "workflow:invalid_id"
+	CodeDuplicateID             = "workflow:duplicate_id"
+	CodeInvalidStory            = "workflow:invalid_story"
+	CodeInvalidRole             = "workflow:invalid_role"
+	CodeInvalidCadence          = "workflow:invalid_cadence"
+	CodeUnknownE2EID            = "workflow:unknown_e2e_id"
+	CodeUnknownPartTarget       = "workflow:unknown_part_target"
+	CodeDocsStale               = "workflow:docs_stale"
+	CodeMissingSpec             = "workflow:missing_spec"
+	CodeUncoveredE2E            = "workflow:uncovered_e2e"
+	CodeDocsMissing             = "workflow:docs_missing"
+	CodeMissingScope            = "workflow:missing_scope"
+	CodeMissingAuth             = "workflow:missing_auth"
+	CodeMissingCSRF             = "workflow:missing_csrf"
+	CodeMissingNoStore          = "workflow:missing_no_store"
+	CodePublicRoleMismatch      = "workflow:public_role_mismatch"
+	CodeE2EMissingMutation      = "workflow:e2e_no_mutation_interaction"
+	CodeCrossOriginFormRedirect = "workflow:cross_origin_form_redirect"
 )
 
 // CheckOptions configures the workflow quality gate.
@@ -149,6 +151,10 @@ func Check(opts CheckOptions) (CheckReport, error) {
 			}
 		}
 		if w.E2ECoverage != CoverageFull {
+			fixHint := fmt.Sprintf("Add a browser E2E test calling e2e.Workflow(..., e2e.WorkflowMeta{ID: %q}) or annotate with // cicadel:e2e %s.", w.ID, w.ID)
+			if muts := workflowMutationEndpoints(w); len(muts) > 0 {
+				fixHint += fmt.Sprintf(" Exercise mutation route(s) (%s) in Chrome using form/button interactions (Fill, FillForm, SelectOption, Click, Submit, SubmitForm, ConfirmAction).", strings.Join(muts, ", "))
+			}
 			findings = append(findings, Finding{
 				Code:       CodeUncoveredE2E,
 				Severity:   warnOrErr,
@@ -156,7 +162,22 @@ func Check(opts CheckOptions) (CheckReport, error) {
 				Line:       w.Line,
 				WorkflowID: w.ID,
 				Message:    fmt.Sprintf("workflow %q has %s E2E coverage", w.ID, firstNonEmpty(w.E2ECoverage, CoverageNone)),
-				FixHint:    fmt.Sprintf("Add a browser E2E test calling e2e.Workflow(..., e2e.WorkflowMeta{ID: %q}) or annotate with // cicadel:e2e %s.", w.ID, w.ID),
+				FixHint:    fixHint,
+			})
+		} else if muts := workflowMutationEndpoints(w); len(muts) > 0 && !workflowHasBrowserMutation(w) {
+			testNames := linkedBrowserTestNames(w)
+			testLabel := "linked browser E2E test(s)"
+			if len(testNames) > 0 {
+				testLabel = fmt.Sprintf("linked browser E2E test(s) (%s)", strings.Join(testNames, ", "))
+			}
+			findings = append(findings, Finding{
+				Code:       CodeE2EMissingMutation,
+				Severity:   warnOrErr,
+				File:       w.File,
+				Line:       w.Line,
+				WorkflowID: w.ID,
+				Message:    fmt.Sprintf("workflow %q owns mutation route(s) (%s) but %s perform zero browser mutation/interaction calls", w.ID, strings.Join(muts, ", "), testLabel),
+				FixHint:    fmt.Sprintf("Update %s to actually exercise %s in Chrome via browser interaction calls (Click, Fill, FillForm, SelectOption, Submit, SubmitForm, ConfirmAction, PressKey, InsertText, or ClickAt).", testLabel, strings.Join(muts, ", ")),
 			})
 		}
 	}
@@ -478,4 +499,64 @@ func fixHintForCode(code string) string {
 	default:
 		return ""
 	}
+}
+
+func isMutationMethod(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case "POST", "PUT", "PATCH", "DELETE", "CRUD":
+		return true
+	default:
+		return false
+	}
+}
+
+func workflowMutationEndpoints(w Spec) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(label string) {
+		label = strings.TrimSpace(label)
+		if label != "" && !seen[label] {
+			seen[label] = true
+			out = append(out, label)
+		}
+	}
+	if isMutationMethod(w.Method) {
+		add(strings.TrimSpace(strings.ToUpper(strings.TrimSpace(w.Method)) + " " + w.Path))
+	}
+	for _, ep := range w.Endpoints {
+		if !isMutationMethod(ep.Method) {
+			continue
+		}
+		label := strings.TrimSpace(strings.ToUpper(strings.TrimSpace(ep.Method)) + " " + ep.Path)
+		if ep.Step != "" {
+			label += " [" + ep.Step + "]"
+		}
+		add(label)
+	}
+	return out
+}
+
+func workflowHasBrowserMutation(w Spec) bool {
+	for _, link := range w.E2ETests {
+		if (link.Kind == E2EKindBrowser || link.Kind == E2EKindComment) && link.HasMutationInteraction {
+			return true
+		}
+	}
+	return false
+}
+
+func linkedBrowserTestNames(w Spec) []string {
+	seen := map[string]bool{}
+	var names []string
+	for _, link := range w.E2ETests {
+		if link.Kind != E2EKindBrowser && link.Kind != E2EKindComment {
+			continue
+		}
+		name := firstNonEmpty(link.TestName, link.File)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
 }

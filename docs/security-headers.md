@@ -96,6 +96,65 @@ If your static files come from a CDN (`CICADEL_STATIC_URL=https://cdn.example.ne
 add its origin, for example `default-src 'self' https://cdn.example.net; …`.
 `check --deploy` warns when it is missing.
 
+### Cross-origin POST form redirects (OAuth, Stripe, SAML/SSO)
+
+`settings.DefaultContentSecurityPolicy` sets `form-action 'self'`. In modern
+browsers enforcing CSP Level 3, `form-action` also applies to `302`/`303`
+redirect targets returned by a `POST` form handler. Without expanding
+`form-action` on that specific route, flows such as:
+
+- **OAuth 2.0 / OIDC consent** (`POST /oauth/authorize` → `302 https://client.example/callback?code=…`),
+- **Stripe or payment gateway checkouts** (`POST /billing/checkout` → `303 https://checkout.stripe.com/c/pay/…`), and
+- **SAML / enterprise SSO handoffs** (`POST /sso/start` → `302 https://idp.example.com/…`)
+
+are silently blocked by the browser.
+
+Use the explicit, fail-closed helpers in `pkg/security` so **only** the
+`form-action` directive is expanded on that route while every other CSP
+directive (`default-src`, `object-src`, `base-uri`, `frame-ancestors`,
+`frame-src`, `style-src-attr`) stays untouched:
+
+- **Dynamic redirect URLs (OAuth consent, per-session Stripe Checkout URLs, SSO):**
+  call `security.AllowFormRedirect(w, targetURL)` before `http.Redirect`. It
+  validates `https://` or `http://`, rejects control characters, semicolons,
+  credentials, and protocol-relative URLs (`//evil.example`), and extracts only
+  the canonical `scheme://host[:port]` origin so authorization codes, state
+  tokens, or checkout paths never leak into `Content-Security-Policy`:
+
+  ```go
+  func ApproveConsent(w http.ResponseWriter, r *http.Request) {
+      redirectURL := buildVerifiedOAuthCallback(r) // already validated against registered client redirect_uri
+      if err := security.AllowFormRedirect(w, redirectURL); err != nil {
+          http.Error(w, "Invalid redirect target", http.StatusBadRequest)
+          return
+      }
+      http.Redirect(w, r, redirectURL, http.StatusFound)
+  }
+  ```
+
+- **Known static payment/IdP origins:** wrap the route handler with
+  `security.WithFormActionFunc` (for `urls.Path`), `security.WithFormAction`
+  (for `http.Handler`), or `security.AllowCrossOriginFormAction` (middleware),
+  or call `security.SetFormAction(w, origins...)` inside the handler:
+
+  ```go
+  urls.Path(
+      http.MethodPost,
+      "/billing/checkout",
+      "billing:checkout",
+      security.WithFormActionFunc(StartStripeCheckout, "https://checkout.stripe.com"),
+  )
+  ```
+
+> [!WARNING]
+> `security.AllowFormRedirect` validates syntax and CSP safety, not business
+> authorization. Always validate dynamic OAuth `redirect_uri` or SSO destinations
+> against an application allow-list before redirecting.
+
+`cicadel workflows check` automatically flags `POST` handlers that call
+`http.Redirect` with a non-local or external URL without calling one of these
+helpers (`workflow:cross_origin_form_redirect`).
+
 ## Behind a reverse proxy
 
 Most deployments terminate TLS at a proxy or load balancer. Cicadel learns that a

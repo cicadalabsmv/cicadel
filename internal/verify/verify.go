@@ -531,14 +531,17 @@ func runSystemChecks(ctx context.Context, dir, manageBin string, opts Options) (
 	if opts.Deploy {
 		args = append(args, "--deploy")
 	}
+	// Only supply local defaults to an unconfigured development check.
+	// Never mask deployment configuration or override explicit settings.
+	syntheticMemoryDB := !opts.Deploy && !opts.SkipDB && !fileExists(filepath.Join(dir, ".env")) && os.Getenv("DATABASE_URL") == "" && os.Getenv("CICADEL_DEBUG") == "" && os.Getenv("CICADEL_ALLOWED_HOSTS") == ""
 	if opts.SkipDB {
 		args = append(args, "--skip-db")
+	} else if !syntheticMemoryDB {
+		args = append(args, "--schema")
 	}
 	cmd := exec.CommandContext(ctx, manageBin, args...)
 	cmd.Dir = dir
-	// Only supply local defaults to an unconfigured development check.
-	// Never mask deployment configuration or override explicit settings.
-	if !opts.Deploy && !opts.SkipDB && !fileExists(filepath.Join(dir, ".env")) && os.Getenv("DATABASE_URL") == "" && os.Getenv("CICADEL_DEBUG") == "" && os.Getenv("CICADEL_ALLOWED_HOSTS") == "" {
+	if syntheticMemoryDB {
 		cmd.Env = append(os.Environ(), "DATABASE_URL=:memory:", "CICADEL_DEBUG=true", "CICADEL_SECURE_COOKIES=false", "CICADEL_ALLOWED_HOSTS=localhost,testserver")
 	}
 	var stdout, stderr bytes.Buffer
@@ -572,11 +575,15 @@ func runSystemChecks(ctx context.Context, dir, manageBin string, opts Options) (
 			Message:  m.Message,
 			FixHint:  m.Hint,
 		}
-		switch m.ID {
-		case "settings:secret_key":
+		switch {
+		case m.ID == "settings:secret_key":
 			d.Command = "go tool cicadel secretkey"
-		case "database:connection":
+		case m.ID == "database:connection":
 			d.Command = "go run manage.go check --skip-db"
+		case m.ID == "database:schema:missing_table" || m.ID == "database:schema:missing_column":
+			d.Command = "go run manage.go migrate && go run manage.go check --schema"
+		case strings.HasPrefix(m.ID, "database:schema:"):
+			d.Command = "go run manage.go check --schema"
 		}
 		diags = append(diags, d)
 	}

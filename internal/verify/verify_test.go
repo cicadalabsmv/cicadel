@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cicadalabsmv/cicadel/pkg/apptest/postgres"
 	"github.com/cicadalabsmv/cicadel/internal/scaffold"
+	"github.com/cicadalabsmv/cicadel/pkg/apptest/postgres"
 	"github.com/cicadalabsmv/cicadel/pkg/management"
 	"github.com/cicadalabsmv/cicadel/pkg/uic"
 )
@@ -843,5 +843,171 @@ func TestDedicatedE2EDir(t *testing.T) {
 	}
 	if e2eStage == nil || e2eStage.Status != "ok" || e2eStage.Passed != 1 {
 		t.Fatalf("expected passing e2e_tests stage with 1 passed test, got stage=%+v report=%+v", e2eStage, e2eRep)
+	}
+}
+
+func TestVerifySchemaParityDetectionSQLite(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dbFile := filepath.Join(dir, "app.sqlite")
+	dbURL := "sqlite://" + dbFile
+
+	goMod := "module example.com/schemaparity\n\ngo 1.26.12\n\nrequire github.com/cicadalabsmv/cicadel v0.6.0\n\n" +
+		"replace github.com/cicadalabsmv/cicadel => " + root + "\n" +
+		"replace github.com/cicadalabsmv/cicadel/contrib/accounts => " + filepath.Join(root, "contrib/accounts") + "\n" +
+		"replace github.com/cicadalabsmv/cicadel/contrib/migrations => " + filepath.Join(root, "contrib/migrations") + "\n" +
+		"replace github.com/cicadalabsmv/cicadel/contrib/querygen => " + filepath.Join(root, "contrib/querygen") + "\n"
+	writeTestFile(t, filepath.Join(dir, "go.mod"), goMod)
+	writeTestFile(t, filepath.Join(dir, "manage.go"), `package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/cicadalabsmv/cicadel"
+	"github.com/cicadalabsmv/cicadel/pkg/database"
+	"github.com/cicadalabsmv/cicadel/pkg/management"
+	"github.com/cicadalabsmv/cicadel/pkg/settings"
+	"gorm.io/gorm"
+)
+
+type Widget struct {
+	ID     int64  `+"`gorm:\"primaryKey;autoIncrement\"`"+`
+	Title  string `+"`gorm:\"not null\"`"+`
+	Status string `+"`gorm:\"not null;default:active\"`"+`
+}
+
+func (Widget) TableName() string { return "widgets" }
+
+func main() {
+	s := settings.Defaults()
+	s.Debug = true
+	s.DatabaseURL = os.Getenv("DATABASE_URL")
+	var (
+		db    *gorm.DB
+		dbErr error
+	)
+	if !management.IsOfflineCommand(os.Args[1:]) && s.DatabaseURL != "" {
+		db, dbErr = database.Open(context.Background(), s)
+	}
+	app, err := cicadel.New(s, []cicadel.App{{
+		Name:               "widgets",
+		Models:             []cicadel.Model{cicadel.ModelOf[Widget]("widget", "widgets")},
+		MigrationDirectory: "migrations",
+	}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	m := management.Manager{App: app, DB: db, DatabaseErr: dbErr, Output: os.Stdout, Stderr: os.Stderr}
+	if err := m.Run(context.Background(), os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(management.ExitCode(err))
+	}
+}
+`)
+
+	t.Setenv("GOWORK", "off")
+	tidyCmd := exec.CommandContext(t.Context(), "go", "mod", "tidy")
+	tidyCmd.Dir = dir
+	if out, err := tidyCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy: %s %v", out, err)
+	}
+
+	// Create SQLite file with a drifted table (missing "status" column).
+	t.Setenv("DATABASE_URL", dbURL)
+	t.Setenv("CICADEL_DEBUG", "true")
+	t.Setenv("CICADEL_SECURE_COOKIES", "false")
+
+	// Seed drifted SQLite table via sqlite3 Go driver helper in a short go run or database.Open.
+	writeTestFile(t, filepath.Join(dir, "seed_test.go"), `package main
+
+import (
+	"os"
+	"testing"
+
+	"github.com/cicadalabsmv/cicadel/pkg/database"
+	"github.com/cicadalabsmv/cicadel/pkg/settings"
+)
+
+func TestSeedSchema(t *testing.T) {
+	s := settings.Defaults()
+	s.DatabaseURL = os.Getenv("DATABASE_URL")
+	db, err := database.Open(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close(db)
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ddl := os.Getenv("SEED_DDL")
+	if ddl == "" {
+		return
+	}
+	if _, err := sqlDB.Exec(ddl); err != nil {
+		t.Fatal(err)
+	}
+}
+`)
+	seed := func(ddl string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^TestSeedSchema$", ".")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "SEED_DDL="+ddl)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("seed SQLite: %s %v", out, err)
+		}
+	}
+
+	// Generate the recorded migration so migrations_check passes while we test live DB schema drift.
+	mkCmd := exec.CommandContext(t.Context(), "go", "run", ".", "makemigrations", "widgets", "--name", "initial")
+	mkCmd.Dir = dir
+	if out, err := mkCmd.CombinedOutput(); err != nil {
+		t.Fatalf("makemigrations widgets: %s %v", out, err)
+	}
+
+	seed(`DROP TABLE IF EXISTS widgets; CREATE TABLE widgets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL)`)
+
+	// 1. verify --fast detects missing_column in system_checks with FixHint and Command.
+	driftRep, err := Run(t.Context(), Options{Dir: dir, Fast: true})
+	if err != nil {
+		t.Fatalf("verify.Run drifted: %v", err)
+	}
+	if driftRep.OK {
+		t.Fatalf("expected verify --fast to fail on schema drift: %+v", driftRep)
+	}
+	var foundMissingCol bool
+	for _, d := range driftRep.Diagnostics {
+		if d.Stage == "system_checks" && d.Code == "database:schema:missing_column" && d.FixHint != "" && strings.Contains(d.Command, "check --schema") {
+			foundMissingCol = true
+		}
+	}
+	if !foundMissingCol {
+		t.Fatalf("expected database:schema:missing_column diagnostic with FixHint/Command, got: %+v", driftRep.Diagnostics)
+	}
+
+	// 2. verify --fast --skip-db passes without breaking offline mode.
+	skipRep, err := Run(t.Context(), Options{Dir: dir, Fast: true, SkipDB: true})
+	if err != nil {
+		t.Fatalf("verify.Run --skip-db: %v", err)
+	}
+	if !skipRep.OK {
+		t.Fatalf("expected verify --fast --skip-db to pass: %+v", skipRep)
+	}
+
+	// 3. Fix schema -> verify --fast passes cleanly.
+	seed(`DROP TABLE IF EXISTS widgets; CREATE TABLE widgets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active')`)
+	cleanRep, err := Run(t.Context(), Options{Dir: dir, Fast: true})
+	if err != nil {
+		t.Fatalf("verify.Run clean: %v", err)
+	}
+	if !cleanRep.OK {
+		t.Fatalf("expected verify --fast to pass after fixing schema: %+v", cleanRep)
 	}
 }
