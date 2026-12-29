@@ -4,9 +4,9 @@
 
 # Cicadel
 
-**Django's structure and batteries, compiled to Go.**
+**Django's batteries. Go's speed and hosting economics.**
 
-Cicadel is a full-stack Go web framework with Django's app layout, a typed component-based UI system, recorded SQL migrations, authentication by default, a built-in admin, and PostgreSQL background jobs. Everything compiles to a single binary.
+Cicadel is a full-stack Go web framework built for modern product teams and AI-assisted delivery: Django's app layout, typed `.templ`/TSX components, recorded SQL migrations, auth by default, zero-broker PostgreSQL River queues, static site generation, and a built-in pure-Go browser E2E engine that records chaptered review and showcase videos across desktop and mobile. Everything compiles to a single binary.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/cicadalabsmv/cicadel/ci.yml?branch=main&label=CI)](.github/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/cicadalabsmv/cicadel?label=release&color=16a34a)](https://github.com/cicadalabsmv/cicadel/releases)
@@ -14,7 +14,7 @@ Cicadel is a full-stack Go web framework with Django's app layout, a typed compo
 [![Go Reference](https://pkg.go.dev/badge/github.com/cicadalabsmv/cicadel.svg)](https://pkg.go.dev/github.com/cicadalabsmv/cicadel)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Docs](https://cicadel.dev/en/dev/) · [Tutorial](docs/tutorial.md) · [Benchmarks](docs/benchmarks.md) · [Design Guide](docs/design.md) · [API Reference](docs/api.md) · [Releases](docs/releases.md)
+[Docs](https://cicadel.dev/en/dev/) · [Tutorial](docs/tutorial.md) · [Workflows & Video E2E](docs/workflows-and-e2e.md) · [Benchmarks](docs/benchmarks.md) · [Design Guide](docs/design.md) · [API Reference](docs/api.md) · [Releases](docs/releases.md)
 
 </div>
 
@@ -22,11 +22,12 @@ Cicadel is a full-stack Go web framework with Django's app layout, a typed compo
 
 ## What you get
 
-- **Component-based UI.** You build interfaces from typed `.templ` or server TSX components using Tailwind CSS v4 (`pkg/ui/kit`), htmx, Server-Sent Events, and opt-in React islands. Every new project also includes a starter `DESIGN.md`.
-- **Django's core batteries.** Cicadel gives you modular apps, reviewable SQL migrations, authentication enabled by default (`LoginRequiredMiddleware` with `urls.LoginNotRequired` opt-outs), a built-in admin, forms, and JSON APIs.
-- **PostgreSQL background jobs.** River queues live in your PostgreSQL database, so background jobs commit or roll back in the same transaction as your data without running a separate broker.
+- **Video-first agentic delivery.** Annotate routes with `// cicadel:workflow` specs, enforce RBAC parity and role catalogs with `cicadel workflows check --strict`, and record per-role chaptered MP4 review reels across desktop (`macos`) and mobile (`iphone`, `pixel`) viewports with `cicadel e2e record`—complete with smooth cursor choreography, click ripples, progressive typing, native `<select>` rendering, and runtime health/security checks. Re-run the exact same tests with `--profile showcase` to export branded launch videos ([Workflows & Browser E2E](docs/workflows-and-e2e.md)).
+- **Django's batteries with Go's hosting economics.** Modular apps, GORM + reviewable SQL migrations, authentication enabled by default (`LoginRequiredMiddleware` with `urls.LoginNotRequired` opt-outs), built-in admin, forms, typed JSON APIs, and static site generation (`contrib/staticsite`)—compiled into one small, fast binary.
+- **Zero-broker PostgreSQL background jobs.** Built-in River queues live inside PostgreSQL alongside your tables, so data writes and job enqueues commit or roll back atomically without running Redis or Celery.
+- **Component-based, reactive UI.** Build interfaces from compile-checked `.templ` or server TSX components using Tailwind CSS v4 (`pkg/ui/kit`), htmx, Server-Sent Events, and opt-in React islands. Every new project includes a starter `DESIGN.md`.
 - **Compiled Go speed.** On our 1-vCPU PostgreSQL JSON API benchmark, Cicadel reached `8,547 req/s` with default settings (6.1×) and `11,218 req/s` tuned (8.0×), compared to `1,396 req/s` for vanilla Django ([Benchmarks](docs/benchmarks.md)).
-- **SQLite for development, PostgreSQL for production.** Running `go test ./...` uses temporary SQLite files automatically with no database setup required. PostgreSQL 14 and newer is supported for production (`pgsearch` and River jobs require PostgreSQL).
+- **SQLite for development, PostgreSQL for production.** Running `go test ./...` uses isolated pure-Go SQLite files automatically with no database setup required. PostgreSQL 14+ is supported for production (`pgsearch` and River jobs require PostgreSQL).
 
 The current release is **v0.1.2**, which follows our [stability guarantee](docs/releases.md#stability-guarantee).
 
@@ -69,5 +70,5 @@ These results come from a 1-vCPU PostgreSQL 18.4 JSON API benchmark. See the [fu
 ## Documentation
 
 - **Start here:** [cicadel.dev](https://cicadel.dev/en/dev/) · [Tutorial](docs/tutorial.md) · [Codegen Cookbook](docs/codegen-cookbook.md) · [Design Guide](docs/design.md)
-- **Guides:** [Migrations](docs/migrations.md) · [Components](docs/component-authoring.md) · [Authentication](docs/authentication.md) · [Testing](docs/testing.md) · [Architecture](docs/architecture.md) · [AI Tools](docs/ai.md)
+- **Guides:** [Migrations](docs/migrations.md) · [Components](docs/component-authoring.md) · [Authentication](docs/authentication.md) · [Testing](docs/testing.md) · [Workflows & E2E](docs/workflows-and-e2e.md) · [Static Sites](docs/static-sites.md) · [Architecture](docs/architecture.md) · [AI Tools](docs/ai.md)
 - **Project:** [Releases](docs/releases.md) · [Changelog](CHANGELOG.md) · [Contributing](docs/contributing.md) · [Security](SECURITY.md) · [MIT License](LICENSE)

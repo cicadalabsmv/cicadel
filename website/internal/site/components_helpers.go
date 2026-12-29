@@ -9,7 +9,7 @@ import (
 	"github.com/cicadalabsmv/cicadel/pkg/ui"
 )
 
-const defaultMetaDescription = "Cicadel brings Django’s project and app structure to Go, with transactional PostgreSQL jobs, reactive server-rendered components and recorded migrations."
+const defaultMetaDescription = "Cicadel pairs Django’s full-stack batteries with Go’s speed and hosting economics: recorded migrations, zero-broker PostgreSQL River queues, typed UI components, and video-first agentic browser E2E review."
 
 // ShellProps supplies all shared layout metadata for Shell.
 type ShellProps struct {
@@ -81,13 +81,15 @@ type NavPageView struct {
 
 // HomeProps holds all data rendered on the /en/{version}/ overview page.
 type HomeProps struct {
-	Version        string
-	CicadaCols     int
-	CicadaArt      string
-	CicadaShell    string
-	ShowcaseSteps  []ShowcaseStepView
-	MigrationBlock string
-	Benchmarks     []BenchmarkRowView
+	Version           string
+	WorkflowsURL      string
+	HasWorkflowsGuide bool
+	CicadaCols        int
+	CicadaArt         string
+	CicadaShell       string
+	ShowcaseSteps     []ShowcaseStepView
+	MigrationBlock    string
+	Benchmarks        []BenchmarkRowView
 }
 
 // ShowcaseStepView represents one tab and panel in the homepage showcase.
@@ -172,6 +174,18 @@ func boolString(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+func reviewCLICommands() string {
+	return `# 1. Verify workflow specs, RBAC parity, and role catalogs
+cicadel workflows check --strict
+
+# 2. Record per-role chaptered review videos across desktop & mobile
+cicadel e2e record --viewport desktop,iphone,pixel
+
+# 3. Export branded showcase videos from the exact same E2E tests
+cicadel e2e record --profile showcase --theme emerald \
+  --frame-style iphone --brand "Acme" --font ./brand.ttf`
 }
 
 func logoMark() ui.Content {

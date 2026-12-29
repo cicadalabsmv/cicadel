@@ -86,6 +86,80 @@
 .is-playing :is(.ascii-shell, .ascii-dust) { visibility: visible; }
 .is-playing .ascii-dust { opacity: .52; }
 
+/* Video-first agentic review loop */
+.review-lede {
+  max-width: 72ch;
+  font-size: clamp(16px, 1.35vw, 17.5px);
+  color: var(--text-soft);
+}
+.review-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 28px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.review-step {
+  padding-block: clamp(24px, 2.8vw, 34px);
+  padding-inline: clamp(20px, 2.6vw, 32px);
+}
+.review-step:first-child { padding-left: 0; }
+.review-step:last-child { padding-right: 0; }
+.review-step + .review-step { border-left: 1px solid var(--border); }
+.review-step h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text);
+}
+.step-num {
+  font: 600 12.5px/1 var(--font-mono);
+  color: var(--accent);
+  flex: none;
+}
+.review-step p { font-size: 15px; }
+.review-cli {
+  margin-top: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.review-cli-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--code-bg) 72%, var(--bg-raised));
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.review-cli-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.review-cli-head a span { transition: transform .15s; }
+.review-cli-head a:hover span { transform: translateX(3px); }
+.review-cli pre {
+  margin: 0;
+  padding: 20px 22px;
+  overflow-x: auto;
+  font: 500 13.5px/1.68 var(--font-mono);
+  color: var(--code-text);
+}
+.review-cli pre code {
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+}
+
 /* Interactive showcase */
 .showcase {
   margin-top: 28px;
@@ -370,6 +444,11 @@ html:not(.js) .step + .step { border-top: 1px solid var(--border); }
   .features article:nth-child(odd),
   .features article:nth-child(even) { padding-inline: 0; border-right: 0; }
   .features article + article { border-top: 1px solid var(--border); }
+  .review-steps { grid-template-columns: 1fr; }
+  .review-step { padding-inline: 0; }
+  .review-step + .review-step { border-left: 0; border-top: 1px solid var(--border); }
+  .review-cli-head { flex-wrap: wrap; padding: 12px 14px; }
+  .review-cli pre { padding: 16px 14px; font-size: 12px; }
   .performance :is(th, td) { padding-inline: 8px; }
   .performance th:first-child { padding-left: 0; }
   .performance .metric-p95 { padding-right: 0; }
@@ -408,5 +487,6 @@ html:not(.js) .step + .step { border-top: 1px solid var(--border); }
   .caption a span,
   .output > a span,
   .features h3 .arrow,
+  .review-cli-head a span,
   .path-arrow { transform: none !important; }
 }

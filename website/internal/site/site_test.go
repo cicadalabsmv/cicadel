@@ -53,7 +53,7 @@ func TestDynamicServingAndStaticExport(t *testing.T) {
 		{
 			path:       "/en/dev/",
 			wantStatus: http.StatusOK,
-			contains:   []string{`id="headline"`, `11,218`, `8.0×`, `id="tab-structure"`, `class="sidebar"`, `text/markdown`, `describedby`},
+			contains:   []string{`id="headline"`, `id="workflow-review"`, `/en/dev/topics/workflows-and-e2e/`, `11,218`, `8.0×`, `id="tab-structure"`, `class="sidebar"`, `text/markdown`, `describedby`},
 		},
 		{
 			path:       "/en/dev/intro/tutorial/",

@@ -86,7 +86,7 @@ def check_homepage(version):
     assert home.tags.count('h1') == 1 and home.tags.count('main') == 1
     ids = {'theme', 'version', 'search-open', 'search-dialog', 'search-input', 'search-status',
            'search-close', 'search-results', 'menu-toggle', 'menu-close', 'sidebar', 'scrim',
-           'copy-status', 'documentation', 'quickstart', 'architecture', 'benchmarks'}
+           'copy-status', 'documentation', 'workflow-review', 'quickstart', 'architecture', 'benchmarks'}
     assert ids <= home.nodes.keys(), ids - home.nodes.keys()
     assert home.nodes.keys().isdisjoint({'from-django', 'how-it-works'})
     assert home.nodes['sidebar'] in home.classes['sidebar']
