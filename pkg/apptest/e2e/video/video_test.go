@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -140,7 +141,7 @@ func TestRenderGalleryHTMLAndGenerateGallery(t *testing.T) {
 						WorkflowID: "WF-01",
 						Title:      "XSS </script><script>alert(1)</script> Check",
 						Role:       "admin",
-						Story:      "As an admin, I want safe HTML escaping so scripts never inject.",
+						Story:      "As an admin, I want to inspect https://example.test/ safely.",
 						SpecFile:   "workflows/admin.md",
 						StartMS:    0,
 						EndMS:      5400,
@@ -148,10 +149,12 @@ func TestRenderGalleryHTMLAndGenerateGallery(t *testing.T) {
 						PosterPath: "posters/admin-ch01.poster.png",
 						Steps: []StepCaption{
 							{OffsetMS: 2200, Caption: "Open dashboard"},
+							{OffsetMS: 3200, Caption: "</script><img src=x onerror=alert(1)>"},
 						},
 					},
 				},
 			},
+			{Role: "admin", Viewport: "iphone", VideoPath: "admin-phone.mp4"},
 		},
 	}
 
@@ -171,8 +174,17 @@ func TestRenderGalleryHTMLAndGenerateGallery(t *testing.T) {
 	}
 	html := string(raw)
 
-	if strings.Contains(html, "</script><script>alert(1)") {
-		t.Fatal("gallery HTML failed to escape </script> inside embedded manifest JSON")
+	_, data, found := strings.Cut(html, `<script id="cicadel-manifest" type="application/json">`)
+	data, _, closed := strings.Cut(data, "</script>")
+	if !found || !closed || strings.Contains(data, "</") || strings.Contains(html, ".innerHTML") {
+		t.Fatal("gallery must embed escaped JSON and render data as text")
+	}
+	var embedded Manifest
+	if err := json.Unmarshal([]byte(data), &embedded); err != nil {
+		t.Fatalf("invalid embedded manifest: %v", err)
+	}
+	if !reflect.DeepEqual(embedded, m) {
+		t.Fatal("escaping changed the embedded manifest")
 	}
 	if strings.Contains(html, "https://") || strings.Contains(html, "http://") {
 		t.Fatal("gallery HTML must be self-contained with zero external CDN links")
@@ -184,7 +196,14 @@ func TestRenderGalleryHTMLAndGenerateGallery(t *testing.T) {
 		`id="speed-controls"`,
 		`data-rate="0.5"`,
 		`data-rate="2"`,
-		`role="tablist"`,
+		`id="role-tabs" role="tablist"`,
+		`id="viewports" role="group" aria-label="Viewport"`,
+		`id="theme-toggle"`,
+		`id="chapter-search"`,
+		`id="loop-chapter" aria-pressed="false"`,
+		`id="timeline"`,
+		`id="copy-link"`,
+		"2 reels · 1 chapter",
 		"WF-01",
 		"admin.mp4",
 		"Open dashboard",

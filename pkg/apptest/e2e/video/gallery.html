@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cicadel Workflow E2E Review Gallery</title>
+<script>
+try {
+  if (localStorage.getItem('cicadel-gallery-theme') === 'dark') document.documentElement.classList.add('dark');
+} catch {}
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fafaf8;
+  --card: #fff;
+  --surface: #f2f5f3;
+  --border: #e2e8e4;
+  --ink: #141c18;
+  --muted: #4c5d55;
+  --accent: #047857;
+  --on-accent: white;
+  --shadow: rgb(20 32 26 / 6%);
+  --wash: color-mix(in srgb, var(--accent) 8%, var(--card));
+  --line: color-mix(in srgb, var(--accent) 30%, var(--border));
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+:root.dark {
+  color-scheme: dark;
+  --bg: #111614;
+  --card: #161d1a;
+  --surface: #1e2723;
+  --border: #27332d;
+  --ink: #edf2ef;
+  --muted: #a4b5ac;
+  --accent: #34d399;
+  --on-accent: #091510;
+  --shadow: rgb(0 0 0 / 22%);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--bg);
+  font: 14px/1.5 system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, p, ul { margin: 0; }
+h1, h2 { font-size: 18px; font-weight: 630; letter-spacing: -.03em; line-height: 1.3; }
+button, input, a { font: inherit; color: inherit; }
+button, a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 9px;
+  min-height: 36px;
+  background: none;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover:enabled, a:hover { background: var(--surface); color: var(--ink); }
+button:disabled { opacity: .35; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+[hidden], :root:not(.dark) .sun, .dark .moon { display: none; }
+svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.row { display: flex; align-items: center; gap: 10px; }
+header { border-bottom: 1px solid var(--border); }
+.topbar, main { width: min(1352px, 93%); margin-inline: auto; }
+.topbar { min-height: 68px; }
+.logo { width: 34px; height: 34px; stroke: none; margin-left: -4px; }
+.summary { margin-left: auto; color: var(--muted); font-size: 13px; }
+.generated { padding-left: 14px; border-left: 1px solid var(--border); margin-left: 4px; }
+#theme-toggle { border: 1px solid var(--border); background: var(--card); margin-left: 8px; }
+#theme-toggle:hover { color: var(--accent); }
+.switchers { justify-content: space-between; gap: 22px; margin: 18px 0; }
+#role-tabs { flex-wrap: wrap; gap: 6px 16px; }
+[role=tab] { gap: 8px; min-height: 40px; border-radius: 0; padding: 0 4px; color: var(--muted); overflow-wrap: anywhere; }
+[role=tab][aria-selected=true] { box-shadow: inset 0 -2px var(--accent); color: var(--accent); }
+.count { padding: 1px 7px; font-size: 12px; color: var(--muted); background: var(--surface); border-radius: 12px; font-weight: 550; }
+[aria-selected=true] .count { color: var(--accent); background: var(--wash); }
+.segments { background: var(--surface); padding: 3px; border: 1px solid var(--border); border-radius: 10px; gap: 2px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.segments button { min-height: 30px; border-radius: 7px; }
+.segments button[aria-pressed=true] { color: var(--accent); background: var(--card); box-shadow: 0 1px 4px var(--shadow), 0 0 0 1px var(--border); }
+#viewports { flex-shrink: 0; max-width: 48%; }
+#viewports button { padding: 0 14px; overflow-wrap: anywhere; }
+#viewports svg { width: 16px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 424px); gap: 22px; }
+.player, aside, .empty {
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  box-shadow: 0 2px 4px -2px var(--shadow), 0 12px 32px -16px var(--shadow);
+  overflow: hidden;
+}
+.player { container-type: inline-size; }
+.stage {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--muted) 20%, transparent) .75px, transparent 1px) center / 16px 16px, var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+video { display: block; width: min(100%, calc(48vh * var(--ratio))); aspect-ratio: var(--ratio); background: var(--surface); cursor: pointer; border-radius: 7px; box-shadow: 0 2px 12px var(--shadow); }
+.portrait { padding: 14px 0; }
+.portrait video {
+  width: min(93%, calc(50vh * var(--ratio)));
+  border-radius: 14px;
+  box-shadow: 0 0 0 4px #26332d, 0 10px 32px rgb(10 30 20 / 18%);
+}
+video:fullscreen { width: 100%; height: 100%; border-radius: 0; background: black; }
+#media-error { text-align: center; padding: 10px; background: var(--surface); }
+.transport { border-bottom: 1px solid var(--border); padding: 8px 18px 14px; }
+.scrub { font: 12px var(--mono); color: var(--muted); gap: 14px; }
+#timeline { flex: 1; gap: 3px; min-width: 0; overflow-x: auto; touch-action: pan-y; }
+#timeline button { flex-basis: 0; position: relative; padding: 0; min-width: 6px; min-height: 30px; }
+#timeline button::before {
+  content: "";
+  width: 100%;
+  height: 7px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 19%, var(--surface));
+}
+#timeline button[aria-current=true]::before { background: linear-gradient(to right, var(--accent) var(--progress), var(--line) var(--progress)); }
+#timeline button[aria-current=true]::after {
+  content: "";
+  position: absolute;
+  left: clamp(0px, calc(var(--progress) - 1.5px), 100% - 3px);
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+#timeline button:hover::before { background: var(--accent); }
+.toolbar { margin-top: 4px; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.toolbar, .toolbar .row { font-size: 13px; gap: 3px; }
+.toolbar button, .toolbar a { padding-inline: 8px; }
+#play { border-radius: 50%; width: 38px; height: 38px; background: var(--accent); color: var(--on-accent); }
+#play:hover { filter: brightness(1.12); }
+#play svg { fill: currentColor; stroke: none; }
+#play[aria-label=Play] .pause, #play[aria-label=Pause] .play { display: none; }
+#loop-chapter[aria-pressed=true], .steps [aria-current=true] { background: var(--wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
+#speed-controls { font-size: 12px; gap: 1px; }
+#speed-controls button { min-height: 27px; padding: 0 7px; }
+.actions { position: relative; }
+#copy-status:not(:empty) { position: absolute; bottom: 100%; background: var(--ink); color: var(--card); border-radius: 6px; padding: 5px 10px; white-space: nowrap; right: 0; }
+.detail { padding: 20px 22px 22px; overflow-wrap: anywhere; }
+.detail .row { flex-wrap: wrap; }
+.detail h2 { font-size: 21px; }
+#active-id { font: 600 13px var(--mono); background: var(--wash); color: var(--accent); padding: 5px 8px; border-radius: 6px; }
+#active-story:not(:empty) { margin-top: 8px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+#active-meta:not(:empty), .steps:not(:empty) { margin-top: 14px; gap: 6px; }
+#active-meta span { font: 12px/1.5 var(--mono); color: var(--muted); background: var(--surface); padding: 3px 7px; border-radius: 5px; }
+.steps button { border: 1px solid var(--border); font-size: 13px; border-radius: 18px; padding: 5px 12px; text-align: left; font-weight: 500; }
+.steps button span { font: 11px var(--mono); color: var(--muted); }
+.steps [aria-current=true] { border-color: var(--line); box-shadow: none; }
+.steps [aria-current=true] span { color: inherit; }
+aside { display: flex; flex-direction: column; min-height: 380px; }
+.chapters-header { padding: 18px; border-bottom: 1px solid var(--border); }
+#active-progress { margin-left: auto; font-size: 13px; color: var(--muted); }
+.search { position: relative; margin-top: 14px; color: var(--muted); }
+.search svg { position: absolute; left: 12px; pointer-events: none; }
+input { width: 100%; border: 1px solid var(--border); background: var(--bg); border-radius: 8px; color: var(--ink); padding: 9px 12px 9px 38px; }
+input::placeholder { color: var(--muted); }
+kbd { border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px; font: 12px var(--mono); background: var(--card); }
+.search kbd { position: absolute; right: 12px; pointer-events: none; }
+input:focus + kbd, input:not(:placeholder-shown) + kbd { display: none; }
+#chapter-list { list-style: none; padding: 0; flex: 1 0 0; overflow-y: auto; scrollbar-width: thin; }
+li + li { border-top: 1px solid var(--border); }
+.chapter {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  padding: 16px 18px;
+  text-align: left;
+  border-radius: 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.chapter[aria-current=true] { background: var(--wash); box-shadow: inset 3px 0 var(--accent); }
+.chapter img { width: clamp(82px, 7.2vw, 108px); aspect-ratio: 1.6; object-fit: contain; background: var(--surface); border-radius: 7px; border: 1px solid var(--border); }
+.chapter img.phone { width: 48px; aspect-ratio: auto; max-height: 104px; }
+.chapter img[hidden] + span { grid-column: 1 / -1; }
+.chapter strong { display: block; margin: 4px 0; font-size: 15px; font-weight: 600; letter-spacing: -.015em; line-height: 1.35; }
+.chapter .row { flex-wrap: wrap; justify-content: space-between; gap: 3px; color: var(--muted); font: 11.5px/1.5 var(--mono); }
+.chapter b { color: var(--accent); font-size: 12px; font-weight: 600; }
+.chapter small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; color: var(--muted); }
+.empty, #no-results { text-align: center; color: var(--muted); padding: 32px 16px; }
+#no-results button { color: var(--accent); }
+.shortcuts { margin: 16px 0 26px; color: var(--muted); font-size: 13px; }
+.shortcuts summary { cursor: pointer; width: fit-content; }
+.shortcuts .row { flex-wrap: wrap; gap: 10px 20px; margin-top: 12px; }
+@container (max-width: 735px) {
+  .actions .label { display: none; }
+}
+@container (max-width: 590px) {
+  #speed-controls { order: 3; width: 100%; margin-top: 8px; }
+  #speed-controls button { flex: 1; min-height: 32px; padding-inline: 2px; }
+  .transport { padding: 6px 12px 12px; }
+  .detail { padding: 16px; }
+  .detail h2 { font-size: 18px; }
+  .toolbar .row { gap: 0; }
+}
+@container (max-width: 340px) {
+  #loop-chapter .label { display: none; }
+  .toolbar button, .toolbar a { padding-inline: 6px; }
+}
+@media (max-width: 1000px) {
+  .generated { display: none; }
+  .switchers { align-items: flex-start; flex-direction: column; gap: 12px; }
+  #viewports { max-width: 100%; }
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 100%; gap: 16px; }
+  #chapter-list { flex-basis: auto; max-height: 70vh; }
+  aside { min-height: 0; }
+  .chapter img { width: 104px; }
+}
+@media (max-width: 640px) {
+  .topbar { display: grid; grid-template-columns: auto 1fr auto; gap: 1px 8px; padding: 12px 0; }
+  h1 { font-size: 16px; }
+  .summary { grid-column: 2; margin: 0; font-size: 12px; }
+  .logo { grid-row: 1 / 3; }
+  #theme-toggle { grid-column: 3; grid-row: 1 / 3; margin: 0; }
+  #role-tabs { gap: 0 10px; font-size: 13px; }
+  [role=tab] { gap: 5px; }
+  .switchers { margin: 10px 0 14px; }
+  .stage:not(.portrait) { padding: 0; }
+  .stage:not(.portrait) video { border-radius: 0; }
+  .detail { padding: 14px; }
+  #active-meta:not(:empty), .steps:not(:empty) { margin-top: 10px; }
+  #active-story:not(:empty) { font-size: 14px; }
+  .chapter, .chapters-header { padding: 14px; }
+  .chapter img { width: 84px; }
+  .search input { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="topbar row">
+    <svg class="logo" aria-hidden="true" viewBox="0 0 32 32">
+      <path fill="#059669" d="M27.5 4H7.5A3.5 3.5 0 0 0 4 7.5v17A3.5 3.5 0 0 0 7.5 28h20v-3.5H8.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1h19Z"/>
+      <path fill="#10b981" d="M21.5 10.5h-8A2.5 2.5 0 0 0 11 13v6a2.5 2.5 0 0 0 2.5 2.5h8v-3H14.8a.8.8 0 0 1-.8-.8v-3.4a.8.8 0 0 1 .8-.8h6.7Z"/>
+      <path fill="#059669" d="M24.5 14h2a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1Z"/>
+    </svg>
+    <h1>Workflow E2E Review Gallery</h1>
+    <div class="summary row">
+      {{.TotalReels}} reel{{if ne .TotalReels 1}}s{{end}} · {{.TotalChapters}} chapter{{if ne .TotalChapters 1}}s{{end}}
+      {{if .GeneratedLabel}}<span class="generated">Generated {{.GeneratedLabel}}</span>{{end}}
+    </div>
+    <button id="theme-toggle" aria-label="Dark mode" title="Toggle dark mode">
+      <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
+      <svg class="sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    </button>
+  </div>
+</header>
+<main>
+  {{if eq .TotalReels 0}}
+  <p class="empty">No recorded workflow reels found in manifest.json.</p>
+  {{else}}
+  <div class="switchers row">
+    <div class="row" id="role-tabs" role="tablist" aria-label="Roles"></div>
+    <div class="segments row" id="viewports" role="group" aria-label="Viewport"></div>
+    <template id="devices">
+      <svg class="desktop" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
+      <svg class="phone" aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 19h2"/></svg>
+      <svg class="tablet" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M11 19h2"/></svg>
+    </template>
+  </div>
+  <div class="layout" role="tabpanel" id="review">
+    <section class="player" aria-label="Video player">
+      <div class="stage" id="stage">
+        <video id="reel-video" controls playsinline preload="metadata" aria-label="Workflow recording"></video>
+      </div>
+      <p id="media-error" role="status" hidden>Recording unavailable. Check that the MP4 is in the gallery folder and supported by this browser.</p>
+      <div class="transport">
+        <div class="row scrub">
+          <span id="elapsed">00:00</span>
+          <div class="row" id="timeline" role="group" aria-label="Chapter timeline"></div>
+          <span id="reel-duration"></span>
+        </div>
+        <div class="toolbar row">
+          <div class="row">
+            <button id="prev-chapter" title="Previous chapter ([)" aria-label="Previous chapter">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5v14M19 5 9 12l10 7Z"/></svg>
+            </button>
+            <button id="play" aria-label="Play" title="Play or pause (Space)">
+              <svg class="play" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4.6a1 1 0 0 1 1.5-.9l13 7.4a1 1 0 0 1 0 1.8l-13 7.4a1 1 0 0 1-1.5-.9Z"/></svg>
+              <svg class="pause" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>
+            </button>
+            <button id="next-chapter" title="Next chapter (])" aria-label="Next chapter">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7Z"/></svg>
+            </button>
+            <button id="loop-chapter" aria-pressed="false" title="Loop active chapter (L)" aria-label="Loop active chapter">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3M21 13v2a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></svg>
+              <span class="label">Loop</span>
+            </button>
+          </div>
+          <div class="segments row" id="speed-controls" role="group" aria-label="Playback speed">
+            <button data-rate="0.5">0.5x</button>
+            <button data-rate="0.75">0.75x</button>
+            <button data-rate="1">1x</button>
+            <button data-rate="1.25">1.25x</button>
+            <button data-rate="1.5">1.5x</button>
+            <button data-rate="2">2x</button>
+          </div>
+          <div class="actions row">
+            <button id="copy-link" title="Copy link to chapter" aria-label="Copy link">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 .3l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.3l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
+              <span class="label">Copy link</span>
+            </button>
+            <span id="copy-status" role="status"></span>
+            <a id="download-mp4" download title="Download MP4" aria-label="Download MP4">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+              <span class="label">Download MP4</span>
+            </a>
+            <button id="fullscreen" title="Full screen" aria-label="Full screen">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <section class="detail" id="detail" aria-label="Active chapter">
+        <div class="row"><span id="active-id"></span><h2 id="active-title"></h2></div>
+        <p id="active-story"></p>
+        <div class="row" id="active-meta"></div>
+        <div class="steps row" id="active-steps"></div>
+      </section>
+    </section>
+    <aside aria-label="Chapters">
+      <div class="chapters-header">
+        <div class="row">
+          <h2>Chapters</h2>
+          <span class="count" id="chapter-count" role="status"></span>
+          <span id="active-progress"></span>
+        </div>
+        <label class="row search">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <input type="search" id="chapter-search" placeholder="Search all chapters" aria-label="Search all chapters" aria-keyshortcuts="/">
+          <kbd>/</kbd>
+        </label>
+      </div>
+      <ul id="chapter-list"></ul>
+      <div id="no-results" hidden>
+        <p>No chapters match your search.</p>
+        <button id="clear-search">Clear search</button>
+      </div>
+    </aside>
+  </div>
+  <details class="shortcuts">
+    <summary>Keyboard shortcuts</summary>
+    <div class="row">
+      <span><kbd>Space</kbd> Play or pause</span>
+      <span><kbd>[</kbd> <kbd>]</kbd> Previous or next chapter</span>
+      <span><kbd>←</kbd> <kbd>→</kbd> Seek 5 seconds</span>
+      <span><kbd>L</kbd> Loop chapter</span>
+      <span><kbd>/</kbd> Search all chapters</span>
+      <span><kbd>Esc</kbd> Clear search</span>
+    </div>
+  </details>
+  {{end}}
+</main>
+<script id="cicadel-manifest" type="application/json">{{.ManifestJSON}}</script>
+<script>
+(() => {
+  const byID = id => document.getElementById(id);
+  const theme = byID('theme-toggle');
+  const root = document.documentElement;
+  theme.ariaPressed = root.classList.contains('dark');
+  theme.onclick = () => {
+    const dark = root.classList.toggle('dark');
+    theme.ariaPressed = dark;
+    try { localStorage.setItem('cicadel-gallery-theme', dark ? 'dark' : 'light'); } catch {}
+  };
+
+  const { reels } = JSON.parse(byID('cicadel-manifest').textContent);
+  if (!reels?.length) return;
+
+  const video = byID('reel-video');
+  const tabs = byID('role-tabs');
+  const viewports = byID('viewports');
+  const timeline = byID('timeline');
+  const list = byID('chapter-list');
+  const search = byID('chapter-search');
+  const steps = byID('active-steps');
+  const loop = byID('loop-chapter');
+  const roles = new Map();
+  let reel, chapter, looping = false;
+
+  function element(tag, text = '') {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    return node;
+  }
+
+  function time(ms) {
+    const seconds = Math.floor(ms / 1000);
+    return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
+  }
+
+  // Compose publishes relative filenames. Never assign a scheme or network path
+  // from a manifest to a navigable link, video or poster.
+  function localPath(path) {
+    path = path?.trimStart();
+    return path && !/^[\/\\]|[:\\\x00-\x1f]/.test(path) ? path : '';
+  }
+
+  function deviceName(r) {
+    return r.viewport === 'iphone' ? 'iPhone' : r.viewport[0].toUpperCase() + r.viewport.slice(1);
+  }
+
+  for (const r of reels) {
+    r.viewport ||= 'desktop';
+    r.chapters ||= [];
+    r.portrait = r.width && r.height ? r.height > r.width : /iphone|pixel|mobile|tablet/i.test(r.viewport);
+    if (!roles.has(r.role)) roles.set(r.role, []);
+    roles.get(r.role).push(r);
+  }
+
+  for (const [role, group] of roles) {
+    const tab = element('button', role);
+    tab.id = 'role-' + tabs.children.length;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', 'review');
+    const count = element('span', group.reduce((sum, r) => sum + r.chapters.length, 0));
+    count.className = 'count';
+    tab.append(count);
+    tab.onclick = () => {
+      if (role !== reel.role) selectReel(group.find(r => r.viewport === reel.viewport) || group[0]);
+    };
+    tabs.append(tab);
+  }
+
+  function updateSwitchers() {
+    const group = roles.get(reel.role);
+    const tab = tabs.children[[...roles.keys()].indexOf(reel.role)];
+    for (const item of tabs.children) {
+      item.ariaSelected = item === tab;
+      item.tabIndex = item === tab ? 0 : -1;
+    }
+    byID('review').setAttribute('aria-labelledby', tab.id);
+    viewports.replaceChildren();
+    for (const r of group) {
+      const button = element('button', deviceName(r));
+      button.ariaPressed = r === reel;
+      const icon = r.viewport === 'tablet' ? '.tablet' : r.portrait ? '.phone' : '.desktop';
+      button.prepend(byID('devices').content.querySelector(icon).cloneNode(true));
+      button.onclick = () => {
+        if (r === reel) return;
+        selectReel(r, chapter?.workflow_id);
+        viewports.children[group.indexOf(r)].focus({preventScroll: true});
+      };
+      viewports.append(button);
+    }
+  }
+
+  const rows = new Map();
+  function chapterRow(r, ch, searching) {
+    const item = element('li');
+    const button = element('button');
+    button.className = 'chapter';
+    rows.set(ch, button);
+    button.ariaCurrent = ch === chapter;
+    const thumb = element('img');
+    thumb.alt = '';
+    thumb.loading = 'lazy';
+    if (r.portrait) thumb.className = 'phone';
+    const poster = localPath(ch.poster_path || r.poster_path);
+    if (poster) thumb.src = poster;
+    else thumb.hidden = true;
+    thumb.onerror = () => { thumb.hidden = true; };
+    const body = element('span');
+    const info = element('span');
+    info.className = 'row';
+    info.append(element('b', ch.workflow_id), time(ch.start_ms) + ' – ' + time(ch.end_ms));
+    body.append(info, element('strong', ch.title), element('small', ch.story));
+    if (searching) body.append(element('small', r.role + ' · ' + deviceName(r)));
+    button.append(thumb, body);
+    button.onclick = () => {
+      if (r !== reel) selectReel(r, ch.workflow_id);
+      jump(ch);
+      if (matchMedia('(max-width: 900px)').matches) byID('stage').scrollIntoView();
+    };
+    item.append(button);
+    return item;
+  }
+
+  function renderList() {
+    const query = search.value.trim().toLowerCase();
+    rows.clear();
+    list.replaceChildren();
+    for (const r of query ? reels : [reel]) {
+      for (const ch of r.chapters) {
+        if (query && ![ch.workflow_id, ch.title, ch.story, ch.module, ...(ch.steps || []).map(s => s.caption)]
+          .some(value => value?.toLowerCase().includes(query))) continue;
+        list.append(chapterRow(r, ch, query));
+      }
+    }
+    byID('chapter-count').textContent = list.children.length;
+    byID('no-results').hidden = !query || list.children.length > 0;
+    list.hidden = !list.children.length;
+    list.scrollTop = 0;
+  }
+
+  function syncLink() {
+    const params = new URLSearchParams({role: reel.role, viewport: reel.viewport});
+    if (chapter) params.set('chapter', chapter.workflow_id);
+    const hash = '#' + params;
+    if (location.hash !== hash) {
+      try { history.replaceState(null, '', hash); }
+      catch { location.hash = hash; }
+    }
+  }
+
+  function revealChapter() {
+    const row = rows.get(chapter);
+    if (!row) return;
+    const bounds = row.getBoundingClientRect();
+    const panel = list.getBoundingClientRect();
+    if (bounds.top < panel.top) list.scrollTop += bounds.top - panel.top;
+    if (bounds.bottom > panel.bottom) list.scrollTop += bounds.bottom - panel.bottom;
+  }
+
+  function showChapter(ch) {
+    if (rows.has(chapter)) rows.get(chapter).ariaCurrent = false;
+    if (rows.has(ch)) rows.get(ch).ariaCurrent = true;
+    chapter = ch;
+    const index = reel.chapters.indexOf(ch);
+    byID('prev-chapter').disabled = index <= 0;
+    byID('next-chapter').disabled = index >= reel.chapters.length - 1;
+    loop.disabled = !ch;
+    byID('active-progress').textContent = ch ? 'Chapter ' + (index + 1) + ' of ' + reel.chapters.length : 'No chapters';
+    byID('detail').hidden = !ch;
+    revealChapter();
+    syncLink();
+    if (!ch) return;
+
+    for (const segment of timeline.children) segment.ariaCurrent = segment === timeline.children[index];
+    byID('active-id').hidden = !ch.workflow_id;
+    byID('active-id').textContent = ch.workflow_id;
+    byID('active-title').textContent = ch.title;
+    byID('active-story').textContent = ch.story || '';
+    const meta = byID('active-meta');
+    meta.replaceChildren();
+    for (const [key, value] of Object.entries({role: ch.role || reel.role, module: ch.module, spec: ch.spec_file, chain: ch.lifecycle_chain})) {
+      if (value) meta.append(element('span', key + ': ' + value));
+    }
+    steps.replaceChildren();
+    for (const step of ch.steps || []) {
+      const button = element('button', step.caption);
+      button.prepend(element('span', time(ch.start_ms + step.offset_ms)));
+      button.onclick = () => jump(ch, step.offset_ms);
+      steps.append(button);
+    }
+  }
+
+  function renderTimeline() {
+    timeline.replaceChildren();
+    byID('reel-duration').textContent = time(reel.duration_ms);
+    for (const ch of reel.chapters) {
+      const button = element('button');
+      button.style.flexGrow = Math.max(1, ch.end_ms - ch.start_ms);
+      button.title = time(ch.start_ms) + ' · ' + ch.workflow_id + ' ' + ch.title;
+      button.setAttribute('aria-label', button.title);
+      button.onclick = event => {
+        if (!event.detail || !dragging) jump(ch);
+      };
+      timeline.append(button);
+    }
+  }
+
+  // A click jumps to the chapter start. Dragging scrubs within the reel.
+  let dragStart, dragging = false;
+  timeline.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    dragStart = event.clientX;
+    dragging = false;
+    event.target.setPointerCapture(event.pointerId);
+  };
+  timeline.onpointermove = event => {
+    if (!event.isPrimary || dragStart == null) return;
+    if (!dragging && Math.abs(event.clientX - dragStart) < 4) return;
+    dragging = true;
+    const bounds = timeline.getBoundingClientRect();
+    const fraction = (event.clientX - bounds.left + timeline.scrollLeft) / timeline.scrollWidth;
+    video.currentTime = Math.max(0, Math.min(1, fraction)) * reel.duration_ms / 1000;
+  };
+  timeline.onlostpointercapture = () => { dragStart = null; };
+
+  function updateProgress(ms) {
+    byID('elapsed').textContent = time(ms);
+    if (!chapter) return;
+    const offset = ms - chapter.start_ms;
+    const fraction = Math.min(1, Math.max(0, offset / Math.max(1, chapter.end_ms - chapter.start_ms)));
+    timeline.style.setProperty('--progress', fraction * 100 + '%');
+    const active = chapter.steps?.findLastIndex(step => step.offset_ms <= offset);
+    for (const button of steps.children) button.ariaCurrent = button === steps.children[active];
+  }
+
+  function selectReel(r, workflowID) {
+    reel = r;
+    updateSwitchers();
+    video.pause();
+    byID('media-error').hidden = true;
+    const selected = r.chapters.find(ch => ch.workflow_id === workflowID) || r.chapters[0];
+    const stage = byID('stage');
+    stage.classList.toggle('portrait', r.portrait);
+    stage.style.setProperty('--ratio', r.width && r.height ? r.width / r.height : r.portrait ? 0.5 : 1.6);
+    const path = localPath(r.video_path);
+    const link = byID('download-mp4');
+    link.hidden = !path;
+    link.href = path;
+    link.download = path.split('/').pop();
+    video.poster = localPath(selected?.poster_path || r.poster_path);
+    video.src = path;
+    video.currentTime = (selected?.start_ms || 0) / 1000;
+    renderTimeline();
+    if (!search.value.trim()) renderList();
+    showChapter(selected);
+    updateProgress(video.currentTime * 1000);
+  }
+
+  function openLink() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const group = roles.get(params.get('role')) || roles.values().next().value;
+    const viewport = params.get('viewport') || 'desktop';
+    selectReel(group.find(r => r.viewport === viewport) || group[0], params.get('chapter'));
+  }
+
+  function play() {
+    video.play().catch(error => {
+      if (error.name !== 'AbortError') byID('media-error').hidden = false;
+    });
+  }
+
+  function jump(ch, offset = 0) {
+    if (!ch) return;
+    if (ch !== chapter) showChapter(ch);
+    video.currentTime = (ch.start_ms + offset) / 1000;
+    updateProgress(ch.start_ms + offset);
+    play();
+  }
+
+  function skip(delta) {
+    jump(reel.chapters[reel.chapters.indexOf(chapter) + delta]);
+  }
+
+  function followPlayback() {
+    if (!video.readyState || video.seeking) return;
+    const ms = Math.round(video.currentTime * 1000);
+    if (looping && chapter && (ms >= chapter.end_ms || video.ended) && chapter.end_ms > chapter.start_ms) {
+      jump(chapter);
+      return;
+    }
+    const current = reel.chapters.findLast(ch => ch.start_ms <= ms);
+    if (current && current !== chapter) showChapter(current);
+    updateProgress(ms);
+  }
+
+  video.ontimeupdate = video.onseeked = video.onended = followPlayback;
+  video.onplay = video.onpause = () => { byID('play').ariaLabel = video.paused ? 'Play' : 'Pause'; };
+  video.onerror = () => { byID('media-error').hidden = false; };
+  byID('play').onclick = () => video.paused ? play() : video.pause();
+  byID('prev-chapter').onclick = () => skip(-1);
+  byID('next-chapter').onclick = () => skip(1);
+  loop.onclick = () => {
+    looping = !looping;
+    loop.ariaPressed = looping;
+  };
+
+  // Use native controls in full screen, keeping the recording unobscured inline.
+  video.controls = false;
+  video.onclick = () => { if (!video.controls) byID('play').click(); };
+  byID('fullscreen').hidden = !video.requestFullscreen && !video.webkitEnterFullscreen;
+  byID('fullscreen').onclick = () => {
+    if (video.requestFullscreen) video.requestFullscreen().catch(() => { video.controls = true; });
+    else video.webkitEnterFullscreen();
+  };
+  document.onfullscreenchange = () => { video.controls = document.fullscreenElement === video; };
+
+  function markSpeed() {
+    for (const button of byID('speed-controls').children) {
+      button.ariaPressed = Number(button.dataset.rate) === video.playbackRate;
+    }
+  }
+  for (const button of byID('speed-controls').children) {
+    button.onclick = () => { video.defaultPlaybackRate = video.playbackRate = Number(button.dataset.rate); };
+  }
+  video.onratechange = markSpeed;
+  markSpeed();
+
+  let copyTimer;
+  byID('copy-link').onclick = async () => {
+    const status = byID('copy-status');
+    try {
+      await navigator.clipboard.writeText(location.href);
+      status.textContent = 'Link copied';
+    } catch {
+      status.textContent = 'Copy the URL from the address bar';
+    }
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { status.textContent = ''; }, 2400);
+  };
+
+  function clearSearch() {
+    search.value = '';
+    renderList();
+    revealChapter();
+  }
+  byID('clear-search').onclick = clearSearch;
+  search.oninput = () => search.value ? renderList() : clearSearch();
+
+  document.onkeydown = e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (e.target.matches('input, textarea, select, summary') || e.target.isContentEditable) return;
+    if (e.target.parentNode === tabs && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      const index = [...tabs.children].indexOf(e.target);
+      const count = tabs.children.length;
+      const next = tabs.children[(index + (e.key === 'ArrowRight' ? 1 : -1) + count) % count];
+      next.focus();
+      next.click();
+    } else {
+      switch (e.key.toLowerCase()) {
+        case ' ': byID('play').click(); break;
+        case '[': skip(-1); break;
+        case ']': skip(1); break;
+        case 'l': loop.click(); break;
+        case '/': search.focus(); search.select(); break;
+        case 'escape': clearSearch(); break;
+        case 'arrowleft':
+        case 'arrowright': {
+          const target = video.currentTime + (e.key === 'ArrowRight' ? 5 : -5);
+          video.currentTime = Math.max(0, Math.min(target, video.duration || reel.duration_ms / 1000));
+          break;
+        }
+        default: return;
+      }
+    }
+    e.preventDefault();
+  };
+  window.onhashchange = openLink;
+  openLink();
+})();
+</script>
+</body>
+</html>
