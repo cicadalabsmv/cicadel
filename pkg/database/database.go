@@ -4,12 +4,14 @@ package database
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/cicadalabsmv/cicadel/pkg/settings"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -44,18 +46,44 @@ var tls12CipherSuites = []uint16{
 // connection. GORM's additional shared cache introduces lock contention and
 // extra work to bind statements to transactions.
 func Open(ctx context.Context, s settings.Settings) (*gorm.DB, error) {
+	return openDB(ctx, s, false)
+}
+
+// OpenReadOnly opens a read-only database connection pool with SQLite and
+// PostgreSQL parity.
+//
+// On SQLite, connections are opened with PRAGMA query_only = ON baked into the
+// connector DSN (without mutating journal_mode on existing files).
+// On PostgreSQL, every pooled connection sets
+// default_transaction_read_only=on at startup so writes fail at the protocol
+// level with ErrReadOnly.
+func OpenReadOnly(ctx context.Context, s settings.Settings) (*gorm.DB, error) {
+	return openDB(ctx, s, true)
+}
+
+type postgresDialect struct{ *postgres.Dialector }
+
+func (d postgresDialect) Translate(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr != nil && pgErr.Code == "25006" {
+		return &Error{Kind: ErrReadOnly, Code: "25006", Cause: err}
+	}
+	return d.Dialector.Translate(err)
+}
+
+func openDB(ctx context.Context, s settings.Settings, readOnly bool) (*gorm.DB, error) {
 	if strings.TrimSpace(s.DatabaseURL) == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
 	}
 	if settings.IsSQLiteURL(s.DatabaseURL) {
-		return openSQLite(ctx, s)
+		return openSQLite(ctx, s, readOnly)
 	}
-	shared, err := openPool(ctx, s)
+	shared, err := openPool(ctx, s, readOnly)
 	if err != nil {
 		return nil, err
 	}
 	sqlDB := shared.sql
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
+	db, err := gorm.Open(postgresDialect{&postgres.Dialector{Config: &postgres.Config{Conn: sqlDB}}}, &gorm.Config{
 		TranslateError:         true,
 		Logger:                 logger.Default.LogMode(logger.Silent),
 		DisableAutomaticPing:   true,

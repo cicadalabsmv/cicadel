@@ -27,7 +27,7 @@ func Dialect(db *gorm.DB) string {
 	return db.Dialector.Name()
 }
 
-func sqliteDSN(raw string) (string, error) {
+func sqliteDSN(raw string, readOnly bool) (string, error) {
 	path, query, _ := strings.Cut(strings.TrimPrefix(raw, "sqlite://"), "?")
 	path = strings.TrimPrefix(path, "file:")
 	if path == "" || strings.ContainsAny(raw, "\x00#") {
@@ -39,7 +39,9 @@ func sqliteDSN(raw string) (string, error) {
 	}
 	// Do not allow driver options to override the connection policy.
 	for k, vs := range options {
-		if len(vs) != 1 || !(k == "mode" && (vs[0] == "memory" || vs[0] == "rwc" || vs[0] == "rw") || k == "cache" && (vs[0] == "private" || vs[0] == "shared")) {
+		validMode := k == "mode" && (vs[0] == "memory" || vs[0] == "rwc" || vs[0] == "rw" || (readOnly && vs[0] == "ro"))
+		validCache := k == "cache" && (vs[0] == "private" || vs[0] == "shared")
+		if len(vs) != 1 || !(validMode || validCache) {
 			return "", ErrInvalidDatabaseURL
 		}
 	}
@@ -48,17 +50,23 @@ func sqliteDSN(raw string) (string, error) {
 	}
 	options.Set("_time_format", "sqlite")
 	options.Set("_timezone", "UTC")
-	options.Set("_txlock", "immediate")
+	if readOnly {
+		options.Set("_txlock", "deferred")
+	} else {
+		options.Set("_txlock", "immediate")
+	}
 	options.Add("_pragma", "foreign_keys(ON)")
 	options.Add("_pragma", "busy_timeout(5000)")
-	if path != ":memory:" && options.Get("mode") != "memory" {
+	if readOnly {
+		options.Add("_pragma", "query_only(ON)")
+	} else if path != ":memory:" && options.Get("mode") != "memory" {
 		options.Add("_pragma", "journal_mode(WAL)")
 	}
 	return "file:" + path + "?" + options.Encode(), nil
 }
 
-func openSQLite(ctx context.Context, s settings.Settings) (*gorm.DB, error) {
-	dsn, err := sqliteDSN(strings.TrimSpace(s.DatabaseURL))
+func openSQLite(ctx context.Context, s settings.Settings, readOnly bool) (*gorm.DB, error) {
+	dsn, err := sqliteDSN(strings.TrimSpace(s.DatabaseURL), readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -139,6 +147,8 @@ func sqliteError(err error) (*Error, bool) {
 			e.Kind, e.Code = ErrLockNotAvailable, "55P03"
 		case sqlite3.SQLITE_INTERRUPT:
 			e.Kind, e.Code = ErrCanceled, "57014"
+		case sqlite3.SQLITE_READONLY:
+			e.Kind, e.Code = ErrReadOnly, "25006"
 		case sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR:
 			e.Kind, e.Code = ErrConnection, "08006"
 		default:

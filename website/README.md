@@ -1,14 +1,28 @@
 # Cicadel documentation website
 
-Hugo builds the static site at https://cicadel.dev. Cloudflare Workers Static Assets serves the pages, fonts and machine-readable guides. Search uses a local JSON index.
+The documentation site at https://cicadel.dev is a Cicadel application backed by SQLite, recorded migrations (`contrib/migrations`), typed `.templ` components, and `contrib/staticsite`. Run it dynamically during local development and freeze it into static HTML, Markdown, and LLM exports for Cloudflare Workers Static Assets. Search uses a local JSON index.
+
+## Local development
+
+Run the documentation app dynamically from `website/`:
+
+```sh
+go run . runserver
+```
+
+On startup, the app applies its recorded SQL migration (`internal/site/migrations/00001_initial.sql`), ingests the working tree (`dev`) plus every pinned release commit from `versions.json` into a local SQLite database (`.cicadel-site.db` by default, or `DATABASE_URL` when set), and serves every HTML page, Markdown export, LLM bundle, search index, and static asset live.
 
 ## Build and verify
 
-Use Hugo 0.169.0, the Go version in the root `go.mod`, Python 3 and Node.js 22 or later. Run these commands from `website/`.
+Use the Go version in the root `go.mod`, Python 3, and Node.js 22 or later. Run these commands from `website/`:
 
 ```sh
 npm ci
+go run github.com/cicadalabsmv/cicadel/cmd/cicadel ui check --json
+go test -race ./...
+go vet ./...
 npm run build
+go run . staticsite:check --json
 npm run check
 node --check static/app.js
 node --check static/cicada.js
@@ -21,7 +35,7 @@ python3 scripts/test-examples.py
 npx wrangler deploy --dry-run
 ```
 
-Set `HUGO` to an absolute executable path to choose a local binary. The build recreates `content/`, `assets/diagrams/` and `public/`. Keep generated files out of Git.
+`npm run build` invokes `go run . staticsite:build` (or `CICADEL_WEBSITE_BIN` when pre-compiled) to freeze all routes, Markdown exports, LLM bundles, `index.json`, `sitemap.xml`, `404.html`, and static assets atomically into `public/` while enforcing read-only database access and 3-layer static-compatibility checks. Preview the built output locally with `go run . staticsite:serve` (or `cicadel static serve`). Keep `public/` and `.cicadel-site.db*` out of Git.
 
 `npm run verify` runs the whole suite without deploying. For faster theme iteration, use `npm run verify -- --skip-examples --offline`. These options skip the Go example builds and external HTTP link checks. The URL checker still checks repository links against Git and uses `gh` for workflow runs.
 
@@ -29,7 +43,7 @@ Set `HUGO` to an absolute executable path to choose a local binary. The build re
 
 Edit the original Markdown in `docs/` or a module README. Use [Writing the docs](../docs/writing-docs.md) for conventions. Add each guide to `data/navigation.json`. The build rewrites links for the selected version and generates the search index.
 
-The overview uses `layouts/partials/home/` and `static/home.css`. The task tracker shows a model and SQL migration, a transactional River job, an htmx component and an integration test. All four examples remain readable without JavaScript. Run `python3 scripts/test-examples.py` to compile the snippets and exercise the form. Set `CICADEL_TEST_DATABASE_URL` to also test the migration and River job on a disposable PostgreSQL database.
+The shared shell and overview live in `internal/site/components.templ` (compiled with `cicadel ui generate` into `components_templ.go`) and `static/home.css`. The five homepage showcase snippets live in `data/showcase.json`. All four examples remain readable without JavaScript. Run `python3 scripts/test-examples.py` to compile the snippets and exercise the form. Set `CICADEL_TEST_DATABASE_URL` to also test the migration and River job on a disposable PostgreSQL database.
 
 Start each homepage section with its heading. Never add a decorative eyebrow, kicker or other label above a heading. Put supporting copy below the heading. `scripts/check.py` enforces this on every version of the homepage.
 

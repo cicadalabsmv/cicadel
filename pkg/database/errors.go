@@ -27,6 +27,7 @@ var (
 	ErrTimeout              = errors.New("database: timeout")
 	ErrCanceled             = errors.New("database: canceled")
 	ErrConnection           = errors.New("database: connection error")
+	ErrReadOnly             = errors.New("database is read-only")
 )
 
 // Error is a redacted, structured classification of a PostgreSQL, SQLite or GORM error.
@@ -113,6 +114,8 @@ func Classify(err error) (*Error, bool) {
 			classified.Kind = ErrCheckViolation
 		case "23P01":
 			classified.Kind = ErrExclusionViolation
+		case "25006":
+			classified.Kind = ErrReadOnly
 		case "40001":
 			classified.Kind = ErrSerializationFailure
 		case "40P01":

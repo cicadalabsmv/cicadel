@@ -57,6 +57,16 @@ func (a *Aliases) Write(app, model string, tx *gorm.DB) (*gorm.DB, error) {
 // hardening to every pool). A partial failure closes pools already opened.
 // The default alias uses the established DatabaseURL settings.
 func OpenAliases(ctx context.Context, s settings.Settings) (*Aliases, error) {
+	return openAliases(ctx, s, Open)
+}
+
+// OpenAliasesReadOnly opens every configured alias through OpenReadOnly so
+// writes are rejected at the database level across all aliases.
+func OpenAliasesReadOnly(ctx context.Context, s settings.Settings) (*Aliases, error) {
+	return openAliases(ctx, s, OpenReadOnly)
+}
+
+func openAliases(ctx context.Context, s settings.Settings, opener func(context.Context, settings.Settings) (*gorm.DB, error)) (*Aliases, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -71,7 +81,7 @@ func OpenAliases(ctx context.Context, s settings.Settings) (*Aliases, error) {
 		config := configs[name]
 		one := s
 		one.DatabaseURL, one.MaxOpenConns, one.MaxIdleConns, one.ConnMaxLifetime, one.ConnMaxIdleTime, one.SkipDefaultTransaction = config.URL, config.MaxOpenConns, config.MaxIdleConns, config.ConnMaxLifetime, config.ConnMaxIdleTime, config.SkipDefaultTransaction
-		db, err := Open(ctx, one)
+		db, err := opener(ctx, one)
 		if err != nil {
 			_ = a.Close()
 			return nil, fmt.Errorf("database alias %q: %w", name, err)

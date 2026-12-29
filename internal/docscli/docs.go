@@ -451,7 +451,9 @@ func writeTopic(out io.Writer, topics []Topic, query string, jsonOutput bool) er
 }
 
 var topicAliases = map[string]string{
-	"codegen": "codegen-cookbook",
+	"codegen":    "codegen-cookbook",
+	"static":     "static-sites",
+	"staticsite": "static-sites",
 }
 
 func findTopic(topics []Topic, raw string) (Topic, bool) {

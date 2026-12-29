@@ -1,4 +1,5 @@
 """Compile documented application snippets and exercise full/partial HTTP responses."""
+import json
 import os
 from pathlib import Path
 import re
@@ -33,8 +34,7 @@ with tempfile.TemporaryDirectory(prefix='cicadel-doc-examples-') as temporary:
         run('go', 'test', '-race', './...', cwd=directory)
 
     # Compile the displayed excerpts with the imports supplied by the app.
-    showcase = (ROOT / 'website/layouts/partials/home/showcase.html').read_text()
-    snippets = dict(re.findall(r'\$(\w+) := `([^`]+)`', showcase))
+    snippets = json.loads((ROOT / 'website/data/showcase.json').read_text())
     app = project('board')
     run(str(cli), 'startapp', 'tasks', '--fullstack', 'Task', cwd=app)
     tasks = app / 'apps/tasks'
