@@ -33,7 +33,7 @@ type VideoOverlayMode string
 const (
 	// VideoOverlayReview renders intro title cards and lower-third context/step bars.
 	VideoOverlayReview VideoOverlayMode = "review"
-	// VideoOverlayMinimal omits intro cards unless explicit and floats bottom-center step pills.
+	// VideoOverlayMinimal renders crisp chapter intro cards (unless disabled) and floats bottom-center chapter/step pills.
 	VideoOverlayMinimal VideoOverlayMode = "minimal"
 	// VideoOverlayClean omits intro cards, lower-third bars, and step captions.
 	VideoOverlayClean VideoOverlayMode = "clean"

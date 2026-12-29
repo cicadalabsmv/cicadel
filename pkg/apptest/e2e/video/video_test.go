@@ -927,6 +927,16 @@ func TestComposePresentationModesWithFFmpeg(t *testing.T) {
 				Overlay:      "minimal",
 				BrowserFrame: true,
 			},
+			wantIntro: true,
+		},
+		{
+			name: "minimal_no_intro",
+			opts: ComposeOptions{
+				Profile:      "showcase",
+				Overlay:      "minimal",
+				BrowserFrame: true,
+				NoIntro:      true,
+			},
 			wantIntro: false,
 		},
 		{
@@ -961,7 +971,7 @@ func TestComposePresentationModesWithFFmpeg(t *testing.T) {
 					CursorScale: 1.25,
 				},
 			},
-			wantIntro: false,
+			wantIntro: true,
 		},
 	}
 
@@ -984,6 +994,9 @@ func TestComposePresentationModesWithFFmpeg(t *testing.T) {
 				t.Fatalf("unexpected manifest for %s: %+v", tc.name, manifest)
 			}
 			ch := manifest.Reels[0].Chapters[0]
+			if tc.wantIntro && ch.IntroMS <= 0 {
+				t.Errorf("%s: IntroMS = %d, want > 0", tc.name, ch.IntroMS)
+			}
 			if !tc.wantIntro && ch.IntroMS != 0 {
 				t.Errorf("%s: IntroMS = %d, want 0", tc.name, ch.IntroMS)
 			}
@@ -1622,5 +1635,267 @@ func TestComposeAutoPhoneAndDesktopFramesWithFFmpeg(t *testing.T) {
 		if info.Codec != "h264" || info.PixFmt != "yuv420p" {
 			t.Errorf("reel %s stream = %s/%s, want h264/yuv420p", reel.Viewport, info.Codec, info.PixFmt)
 		}
+	}
+}
+
+func TestResolveComposeConfigIntroDefaults(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		opts     ComposeOptions
+		wantDur  time.Duration
+		wantOver string
+	}{
+		{
+			name:     "showcase_defaults_to_1800ms_intro",
+			opts:     ComposeOptions{Profile: "showcase"},
+			wantDur:  1800 * time.Millisecond,
+			wantOver: "minimal",
+		},
+		{
+			name:     "minimal_overlay_defaults_to_1800ms_intro",
+			opts:     ComposeOptions{Profile: "review", Overlay: "minimal"},
+			wantDur:  1800 * time.Millisecond,
+			wantOver: "minimal",
+		},
+		{
+			name:     "review_defaults_to_2200ms_intro",
+			opts:     ComposeOptions{Profile: "review"},
+			wantDur:  2200 * time.Millisecond,
+			wantOver: "review",
+		},
+		{
+			name:     "clean_suppresses_intro_by_default_and_override",
+			opts:     ComposeOptions{Profile: "showcase", Overlay: "clean", IntroDuration: 3 * time.Second},
+			wantDur:  0,
+			wantOver: "clean",
+		},
+		{
+			name:     "no_intro_suppresses_showcase_intro",
+			opts:     ComposeOptions{Profile: "showcase", NoIntro: true},
+			wantDur:  0,
+			wantOver: "minimal",
+		},
+		{
+			name:     "negative_intro_suppresses_intro",
+			opts:     ComposeOptions{Profile: "review", IntroDuration: -time.Second},
+			wantDur:  0,
+			wantOver: "review",
+		},
+		{
+			name:     "explicit_intro_duration_overrides_default",
+			opts:     ComposeOptions{Profile: "showcase", IntroDuration: 3200 * time.Millisecond},
+			wantDur:  3200 * time.Millisecond,
+			wantOver: "minimal",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := resolveComposeConfig(tc.opts, nil)
+			if cfg.introDur != tc.wantDur {
+				t.Errorf("introDur = %v, want %v", cfg.introDur, tc.wantDur)
+			}
+			if cfg.overlay != tc.wantOver {
+				t.Errorf("overlay = %q, want %q", cfg.overlay, tc.wantOver)
+			}
+		})
+	}
+}
+
+func TestRenderIntroCardChapterProgress(t *testing.T) {
+	t.Parallel()
+
+	countDiff := func(a, b *image.RGBA) int {
+		diff := 0
+		for i := 0; i < len(a.Pix); i += 4 {
+			if a.Pix[i] != b.Pix[i] || a.Pix[i+1] != b.Pix[i+1] || a.Pix[i+2] != b.Pix[i+2] {
+				diff++
+			}
+		}
+		return diff
+	}
+
+	// Single-chapter reel omits chapter counter (identical to RenderIntroCardWithTheme).
+	single, err := RenderIntroCardWithOptions(800, 500, "admin", "WF-01", "Create Project", "Story text.", IntroCardOptions{
+		ChapterIndex: 1,
+		ChapterTotal: 1,
+	})
+	if err != nil {
+		t.Fatalf("RenderIntroCardWithOptions single: %v", err)
+	}
+	base, err := RenderIntroCardWithTheme(800, 500, "admin", "WF-01", "Create Project", "Story text.", Theme{})
+	if err != nil {
+		t.Fatalf("RenderIntroCardWithTheme: %v", err)
+	}
+	if d := countDiff(single, base); d != 0 {
+		t.Fatalf("expected ChapterTotal=1 to match RenderIntroCardWithTheme, diff=%d", d)
+	}
+
+	// Multi-chapter intro card draws crisp chapter counter across dark/light themes & compact/wide sizes.
+	for _, tc := range []struct {
+		name  string
+		w, h  int
+		theme Theme
+	}{
+		{"desktop_slate", 1280, 800, Theme{Preset: ThemePresetSlate}},
+		{"desktop_light_nofooter", 1280, 800, Theme{Preset: ThemePresetLight, HideFooter: true}},
+		{"mobile_emerald", 390, 844, Theme{Preset: ThemePresetEmerald}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withoutCounter, err := RenderIntroCardWithTheme(tc.w, tc.h, "admin", "WF-02", "Manage Projects", "As an admin, I want to manage projects.", tc.theme)
+			if err != nil {
+				t.Fatal(err)
+			}
+			withCounter, err := RenderIntroCardWithOptions(tc.w, tc.h, "admin", "WF-02", "Manage Projects", "As an admin, I want to manage projects.", IntroCardOptions{
+				Theme:        tc.theme,
+				ChapterIndex: 2,
+				ChapterTotal: 6,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := countDiff(withoutCounter, withCounter); d < 40 {
+				t.Fatalf("%s: expected multi-chapter counter to draw >40 pixels, diff=%d", tc.name, d)
+			}
+		})
+	}
+}
+
+func TestMinimalBaseTitlePillAndCleanSuppressionWithFFmpeg(t *testing.T) {
+	if got := minimalBaseCaption("WF-01 · Manage Projects", "WF-01"); got != "Manage Projects" {
+		t.Fatalf("minimalBaseCaption = %q, want %q", got, "Manage Projects")
+	}
+	if got := minimalBaseCaption("Create Project", "WF-01"); got != "Create Project" {
+		t.Fatalf("minimalBaseCaption = %q, want %q", got, "Create Project")
+	}
+
+	ffmpegPath, ffprobePath, err := FindFFmpeg()
+	if err != nil {
+		t.Skipf("skipping ffmpeg minimal pill test: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	makeClips := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		writeOne := func(base, wfID, title string, steps []StepCaption) {
+			vp := filepath.Join(dir, base+".mp4")
+			if err := runFFmpeg(ctx, ffmpegPath,
+				"-y", "-f", "lavfi", "-i", "color=c=#f8fafc:s=640x400:d=1.2:r=15",
+				"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", vp,
+			); err != nil {
+				t.Fatalf("create synthetic clip %s: %v", base, err)
+			}
+			meta := ClipMeta{
+				Role:       "admin",
+				WorkflowID: wfID,
+				Title:      title,
+				Story:      "As an admin, I want self-explanatory videos.",
+				Viewport:   "desktop",
+				Width:      640,
+				Height:     400,
+				FPS:        15,
+				VideoFile:  base + ".mp4",
+				DurationMS: 1200,
+				Steps:      steps,
+				RecordedAt: time.Now().UTC(),
+			}
+			b, _ := json.Marshal(meta)
+			if err := os.WriteFile(filepath.Join(dir, base+".meta.json"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Chapter 1: ZERO steps (must display clean chapter title pill throughout).
+		writeOne("admin__wf01__1", "WF-01", "Browse Orders", nil)
+		// Chapter 2: Late first step at 700ms (must display chapter title pill before 700ms).
+		writeOne("admin__wf02__2", "WF-02", "Approve Refund", []StepCaption{
+			{OffsetMS: 700, Caption: "Click approve button"},
+		})
+		return dir
+	}
+
+	// 1. Minimal showcase reel with default 1.8s intro cards and base chapter-title pill.
+	minOut := t.TempDir()
+	minManifest, err := Compose(ctx, ComposeOptions{
+		ClipsDir:    makeClips(t),
+		OutDir:      minOut,
+		FFmpegPath:  ffmpegPath,
+		FFprobePath: ffprobePath,
+		Profile:     "showcase",
+		Overlay:     "minimal",
+		FPS:         15,
+	})
+	if err != nil {
+		t.Fatalf("Compose minimal: %v", err)
+	}
+	if len(minManifest.Reels) != 1 || len(minManifest.Reels[0].Chapters) != 2 {
+		t.Fatalf("unexpected minimal manifest: %+v", minManifest)
+	}
+	for i, ch := range minManifest.Reels[0].Chapters {
+		if ch.IntroMS < 1500 {
+			t.Errorf("chapter %d IntroMS = %d, want ~1800ms default intro card", i, ch.IntroMS)
+		}
+	}
+
+	// Extract a frame during chapter 1 clip body (after its intro card) and confirm
+	// the bottom-center pill is drawn on the light background (non-uniform pixels at bottom center).
+	ch0 := minManifest.Reels[0].Chapters[0]
+	sampleSec := float64(ch0.IntroMS+500) / 1000.0
+	minFramePath := filepath.Join(t.TempDir(), "min_ch0.png")
+	if err := extractPoster(ctx, ffmpegPath, filepath.Join(minOut, minManifest.Reels[0].VideoPath), minFramePath, sampleSec); err != nil {
+		t.Fatalf("extract minimal ch0 frame: %v", err)
+	}
+	minBytes, err := os.ReadFile(minFramePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	minDecoded, err := png.Decode(bytes.NewReader(minBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bottom-center pill sits near (320, 360) on a 640x400 solid #f8fafc clip -> must be dark pill, not #f8fafc!
+	r, g, b, _ := minDecoded.At(320, 360).RGBA()
+	if (r>>8) > 120 && (g>>8) > 120 && (b>>8) > 120 {
+		t.Fatalf("expected visible minimal chapter-title pill at bottom center (320,360), got light bg RGB=(%d,%d,%d)", r>>8, g>>8, b>>8)
+	}
+
+	// 2. Clean reel of the same clips must have 0 intro cards and NO bottom-center pill.
+	cleanOut := t.TempDir()
+	cleanManifest, err := Compose(ctx, ComposeOptions{
+		ClipsDir:    makeClips(t),
+		OutDir:      cleanOut,
+		FFmpegPath:  ffmpegPath,
+		FFprobePath: ffprobePath,
+		Profile:     "showcase",
+		Overlay:     "clean",
+		FPS:         15,
+	})
+	if err != nil {
+		t.Fatalf("Compose clean: %v", err)
+	}
+	for i, ch := range cleanManifest.Reels[0].Chapters {
+		if ch.IntroMS != 0 {
+			t.Errorf("clean chapter %d IntroMS = %d, want 0", i, ch.IntroMS)
+		}
+	}
+	cleanFramePath := filepath.Join(t.TempDir(), "clean_ch0.png")
+	if err := extractPoster(ctx, ffmpegPath, filepath.Join(cleanOut, cleanManifest.Reels[0].VideoPath), cleanFramePath, 0.5); err != nil {
+		t.Fatalf("extract clean ch0 frame: %v", err)
+	}
+	cleanBytes, err := os.ReadFile(cleanFramePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanDecoded, err := png.Decode(bytes.NewReader(cleanBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr, cg, cb, _ := cleanDecoded.At(320, 360).RGBA()
+	if (cr>>8) < 200 || (cg>>8) < 200 || (cb>>8) < 200 {
+		t.Fatalf("expected clean overlay to leave bottom center unobstructed (#f8fafc), got RGB=(%d,%d,%d)", cr>>8, cg>>8, cb>>8)
 	}
 }

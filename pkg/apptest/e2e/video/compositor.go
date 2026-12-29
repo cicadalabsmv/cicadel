@@ -299,16 +299,14 @@ func resolveComposeConfig(opts ComposeOptions, clips []loadedClip) composeConfig
 
 	var introDur time.Duration
 	switch {
-	case opts.NoIntro || opts.IntroDuration < 0:
+	case opts.NoIntro || opts.IntroDuration < 0 || overlay == "clean":
 		introDur = 0
 	case opts.IntroDuration > 0:
 		introDur = opts.IntroDuration
+	case overlay == "minimal" || profile == "showcase":
+		introDur = 1800 * time.Millisecond
 	default:
-		if overlay == "clean" || overlay == "minimal" {
-			introDur = 0
-		} else {
-			introDur = 2200 * time.Millisecond
-		}
+		introDur = 2200 * time.Millisecond
 	}
 
 	transitions := profile != "fast"
@@ -471,10 +469,15 @@ func composeReel(
 		rt := ResolveTheme(reelTheme, displayRole)
 
 		// 1. Optional intro title card segment.
+		introOpts := IntroCardOptions{Theme: reelTheme}
+		if len(clips) > 1 {
+			introOpts.ChapterIndex = idx + 1
+			introOpts.ChapterTotal = len(clips)
+		}
 		var introActualMS int64
 		var fallbackPosterImg *image.RGBA
 		if cfg.introDur > 0 {
-			introImg, err := RenderIntroCardWithTheme(canvasW, canvasH, displayRole, workflowID, title, clip.meta.Story, reelTheme)
+			introImg, err := RenderIntroCardWithOptions(canvasW, canvasH, displayRole, workflowID, title, clip.meta.Story, introOpts)
 			if err != nil {
 				return RoleReel{}, err
 			}
@@ -518,7 +521,7 @@ func composeReel(
 		}
 		if err := extractPoster(ctx, ffmpegPath, decoratedMP4, posterAbs, seekSec); err != nil {
 			if fallbackPosterImg == nil {
-				fallbackPosterImg, _ = RenderIntroCardWithTheme(canvasW, canvasH, displayRole, workflowID, title, clip.meta.Story, reelTheme)
+				fallbackPosterImg, _ = RenderIntroCardWithOptions(canvasW, canvasH, displayRole, workflowID, title, clip.meta.Story, introOpts)
 			}
 			if fallbackPosterImg != nil {
 				_ = WritePNG(posterAbs, fallbackPosterImg)
@@ -761,7 +764,43 @@ func decorateClip(
 	case "clean":
 		// Zero overlay bars or captions.
 	case "minimal":
-		// Floating minimal step pills only during active step windows.
+		// Floating minimal chapter-title pill before the first step (or for the
+		// entire clip when no steps exist), swapping cleanly to each step pill.
+		baseCaption := minimalBaseCaption(title, workflowID)
+		if baseCaption != "" {
+			if len(steps) == 0 {
+				basePillImg, err := RenderMinimalStepOverlayWithTheme(canvasW, canvasH, role, baseCaption, reelTheme)
+				if err != nil {
+					return err
+				}
+				p := filepath.Join(reelWork, prefix+"_min_base.png")
+				if err := WritePNG(p, basePillImg); err != nil {
+					return err
+				}
+				baseIdx := nextInputIdx
+				nextInputIdx++
+				inputs = append(inputs, "-i", p)
+				fmt.Fprintf(&filter, ";[%s][%d:v]overlay=0:0[vminbase]", curLabel, baseIdx)
+				curLabel = "vminbase"
+			} else {
+				firstStart := float64(steps[0].OffsetMS) / 1000.0
+				if firstStart > 0.001 {
+					basePillImg, err := RenderMinimalStepOverlayWithTheme(canvasW, canvasH, role, baseCaption, reelTheme)
+					if err != nil {
+						return err
+					}
+					p := filepath.Join(reelWork, prefix+"_min_base.png")
+					if err := WritePNG(p, basePillImg); err != nil {
+						return err
+					}
+					baseIdx := nextInputIdx
+					nextInputIdx++
+					inputs = append(inputs, "-i", p)
+					fmt.Fprintf(&filter, ";[%s][%d:v]overlay=0:0:enable='lt(t,%.3f)'[vminbase]", curLabel, baseIdx, firstStart)
+					curLabel = "vminbase"
+				}
+			}
+		}
 		for i, st := range steps {
 			pillImg, err := RenderMinimalStepOverlayWithTheme(canvasW, canvasH, role, st.Caption, reelTheme)
 			if err != nil {
@@ -965,6 +1004,19 @@ func moveFile(src, dst string) error {
 	}
 	_ = os.Remove(src)
 	return nil
+}
+
+func minimalBaseCaption(title, workflowID string) string {
+	t := strings.TrimSpace(title)
+	if id := strings.TrimSpace(workflowID); id != "" && t != "" && strings.HasPrefix(t, id) {
+		rest := strings.TrimSpace(strings.TrimPrefix(t, id))
+		rest = strings.TrimLeft(rest, "\u00b7:-—– ")
+		rest = strings.TrimSpace(rest)
+		if rest != "" {
+			t = rest
+		}
+	}
+	return t
 }
 
 func makeEven(v int) int {

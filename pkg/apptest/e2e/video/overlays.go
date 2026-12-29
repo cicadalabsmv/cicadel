@@ -15,16 +15,32 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
+// IntroCardOptions configures optional metadata rendered on a chapter intro card.
+type IntroCardOptions struct {
+	Theme        Theme
+	ChapterIndex int
+	ChapterTotal int
+}
+
 // RenderIntroCard renders a clean dark-slate intro title card PNG image for a
 // workflow chapter with an accent bar, role badge, workflow ID + feature title,
 // and word-wrapped requirement story using proportional TrueType typography.
 func RenderIntroCard(width, height int, role, workflowID, title, story string) (*image.RGBA, error) {
-	return RenderIntroCardWithTheme(width, height, role, workflowID, title, story, Theme{})
+	return RenderIntroCardWithOptions(width, height, role, workflowID, title, story, IntroCardOptions{})
 }
 
 // RenderIntroCardWithTheme renders a themed intro title card PNG image for a
 // workflow chapter using proportional TrueType/OpenType typography.
 func RenderIntroCardWithTheme(width, height int, role, workflowID, title, story string, theme Theme) (*image.RGBA, error) {
+	return RenderIntroCardWithOptions(width, height, role, workflowID, title, story, IntroCardOptions{Theme: theme})
+}
+
+// RenderIntroCardWithOptions renders a themed intro title card PNG image for a
+// workflow chapter using proportional TrueType/OpenType typography, including
+// an optional multi-chapter progress label (for example "Chapter 2 of 6") when
+// opts.ChapterTotal > 1.
+func RenderIntroCardWithOptions(width, height int, role, workflowID, title, story string, opts IntroCardOptions) (*image.RGBA, error) {
+	theme := opts.Theme
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("video: invalid intro card dimensions %dx%d", width, height)
 	}
@@ -166,7 +182,7 @@ func RenderIntroCardWithTheme(width, height int, role, workflowID, title, story 
 	}
 	curY := max(barH+28, (height-footerReserve-blockH)/2)
 
-	// Role pill badge with soft drop shadow.
+	// Role pill badge with soft drop shadow and optional right-aligned chapter progress.
 	pillTextW := pillFace.measurePx(roleLabel)
 	pillW := pillTextW + pillPadX*2
 	pillShadowAlpha := clampByte(70 * rt.ShadowAlphaScale)
@@ -174,6 +190,20 @@ func RenderIntroCardWithTheme(width, height int, role, workflowID, title, story 
 	drawRoundedRect(img, padX, curY, pillW, pillH, pillH/2, rt.RolePillBg)
 	drawRoundedRectOutline(img, padX, curY, pillW, pillH, pillH/2, rt.Accent)
 	pillFace.drawCenteredXY(img, padX, curY, pillW, pillH, roleLabel, rt.RolePillText)
+
+	chapterLabel := ""
+	if opts.ChapterTotal > 1 && opts.ChapterIndex >= 1 && opts.ChapterIndex <= opts.ChapterTotal {
+		chapterLabel = fmt.Sprintf("Chapter %d of %d", opts.ChapterIndex, opts.ChapterTotal)
+	}
+	chapterDrawn := false
+	if chapterLabel != "" {
+		chapW := footerFace.measurePx(chapterLabel)
+		chapX := padX + contentW - chapW
+		if chapX >= padX+pillW+16 {
+			footerFace.drawCenteredInBox(img, chapX, curY, pillH, chapterLabel, rt.TextMuted)
+			chapterDrawn = true
+		}
+	}
 	curY += pillH + sectionGap
 
 	// Heading lines with subtle drop shadow on dark themes.
@@ -206,7 +236,15 @@ func RenderIntroCardWithTheme(width, height int, role, workflowID, title, story 
 		footerH := footerMetrics.Height.Ceil()
 		footerY := height - max(26, footerH+16)
 		drawRect(img, padX, footerY-12, contentW, 1, rt.FooterRule)
+		brandW := footerFace.measurePx(rt.BrandName)
 		footerFace.drawCenteredInBox(img, padX, footerY, footerH, rt.BrandName, rt.TextMuted)
+		if chapterLabel != "" && !chapterDrawn {
+			chapW := footerFace.measurePx(chapterLabel)
+			chapX := padX + contentW - chapW
+			if chapX >= padX+brandW+16 {
+				footerFace.drawCenteredInBox(img, chapX, footerY, footerH, chapterLabel, rt.TextMuted)
+			}
+		}
 	}
 
 	return img, nil

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -85,12 +86,14 @@ type clipRecorder struct {
 	firstFrameAt   time.Time
 	startedAt      time.Time
 	nextFrameSeq   int
+	unsub          func()
 	frames         []capturedFrame
 	steps          []recordedStep
 	segments       []recordedSegment
 	clicks         []recordedClick
 	highlights     []recordedHighlight
 	dropdowns      []recordedDropdown
+	navTimes       []time.Time
 }
 
 func newClipRecorder(p *Page) *clipRecorder {
@@ -132,21 +135,133 @@ func (r *clipRecorder) Start(ctx context.Context) error {
 		return err
 	}
 
+	alreadyNavigated := r.page.health != nil && r.page.health.NavigatedToApp()
 	r.mu.Lock()
 	r.tempDir = dir
 	r.started = true
 	r.startedAt = time.Now()
-	if r.page.health != nil && r.page.health.NavigatedToApp() {
+	if alreadyNavigated {
 		r.navigatedToApp = true
 	}
 	r.mu.Unlock()
 
-	return r.page.browser.StartScreencast(ctx, r.fps, r.onFrame)
+	unsub := r.page.browser.OnEvent(r.handlePageEvent)
+	r.mu.Lock()
+	r.unsub = unsub
+	r.mu.Unlock()
+
+	// When recording begins on an already-loaded page (such as right after
+	// defaultLogin), capture an immediate baseline viewport screenshot before
+	// fn(page) starts so frames[0].at anchors t=0ms ahead of the first glide.
+	if alreadyNavigated {
+		r.captureBaselineFrame(ctx)
+	}
+
+	if err := r.page.browser.StartScreencast(ctx, r.fps, r.onFrame); err != nil {
+		r.mu.Lock()
+		u := r.unsub
+		r.unsub = nil
+		r.mu.Unlock()
+		if u != nil {
+			u()
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *clipRecorder) handlePageEvent(ev PageEvent) {
+	if ev.Kind == EventFrameNavigated && ev.IsMainFrame && isAppURL(ev.URL) {
+		now := time.Now()
+		r.mu.Lock()
+		if !r.stopped {
+			r.navigatedToApp = true
+			r.navTimes = append(r.navTimes, now)
+		}
+		r.mu.Unlock()
+	}
 }
 
 func (r *clipRecorder) MarkNavigated() {
 	r.mu.Lock()
 	r.navigatedToApp = true
+	r.mu.Unlock()
+}
+
+// EnsureFrameSince guarantees that at least one captured frame exists at or
+// after since (or any frame if since is zero), falling back to an immediate
+// viewport screenshot when screencast has not yet emitted a frame.
+func (r *clipRecorder) EnsureFrameSince(ctx context.Context, since time.Time) {
+	r.mu.Lock()
+	if r.stopped || !r.started || r.tempDir == "" || !r.navigatedToApp {
+		r.mu.Unlock()
+		return
+	}
+	hasRecent := false
+	if len(r.frames) > 0 {
+		if since.IsZero() {
+			hasRecent = true
+		} else {
+			for i := len(r.frames) - 1; i >= 0; i-- {
+				if !r.frames[i].at.Before(since) {
+					hasRecent = true
+					break
+				}
+			}
+		}
+	}
+	r.mu.Unlock()
+	if !hasRecent {
+		r.captureBaselineFrame(ctx)
+	}
+}
+
+func (r *clipRecorder) captureBaselineFrame(ctx context.Context) {
+	r.mu.Lock()
+	if r.stopped || !r.started || r.tempDir == "" {
+		r.mu.Unlock()
+		return
+	}
+	tempDir := r.tempDir
+	r.mu.Unlock()
+
+	if r.page == nil || r.page.isClosed() {
+		return
+	}
+	shotCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	pngData, err := r.page.browser.Screenshot(shotCtx)
+	cancel()
+	if err != nil || len(pngData) == 0 {
+		return
+	}
+	ts := time.Now()
+
+	r.mu.Lock()
+	if r.stopped || !r.started || r.tempDir != tempDir {
+		r.mu.Unlock()
+		return
+	}
+	var frameName string
+	if len(r.frames) == 0 && r.nextFrameSeq == 0 {
+		frameName = "frame_000000.png"
+	} else {
+		r.nextFrameSeq++
+		frameName = fmt.Sprintf("frame_%06d.png", r.nextFrameSeq)
+	}
+	framePath := filepath.Join(tempDir, frameName)
+	r.mu.Unlock()
+
+	if err := os.WriteFile(framePath, pngData, 0o600); err != nil {
+		return
+	}
+
+	r.mu.Lock()
+	if !r.stopped && r.started {
+		if r.firstFrameAt.IsZero() || ts.Before(r.firstFrameAt) {
+			r.firstFrameAt = ts
+		}
+		r.frames = append(r.frames, capturedFrame{path: framePath, at: ts})
+	}
 	r.mu.Unlock()
 }
 
@@ -177,15 +292,28 @@ func (r *clipRecorder) RecordCursorSegment(startAt, endAt time.Time, fromX, from
 	r.mu.Unlock()
 }
 
-func (r *clipRecorder) RecordClick(at, releaseAt time.Time, x, y float64) {
+func (r *clipRecorder) RecordClick(at, releaseAt time.Time, x, y float64) int {
 	r.mu.Lock()
-	if !r.stopped {
-		r.clicks = append(r.clicks, recordedClick{
-			at:        at,
-			releaseAt: releaseAt,
-			x:         x,
-			y:         y,
-		})
+	defer r.mu.Unlock()
+	if r.stopped {
+		return -1
+	}
+	r.clicks = append(r.clicks, recordedClick{
+		at:        at,
+		releaseAt: releaseAt,
+		x:         x,
+		y:         y,
+	})
+	return len(r.clicks) - 1
+}
+
+func (r *clipRecorder) UpdateClickRelease(idx int, releaseAt time.Time) {
+	if idx < 0 {
+		return
+	}
+	r.mu.Lock()
+	if !r.stopped && idx < len(r.clicks) && releaseAt.After(r.clicks[idx].at) {
+		r.clicks[idx].releaseAt = releaseAt
 	}
 	r.mu.Unlock()
 }
@@ -236,17 +364,35 @@ func (r *clipRecorder) timelineSnapshot() video.PointerTimeline {
 	clicks := append([]recordedClick(nil), r.clicks...)
 	highlights := append([]recordedHighlight(nil), r.highlights...)
 	dropdowns := append([]recordedDropdown(nil), r.dropdowns...)
+	navTimes := append([]time.Time(nil), r.navTimes...)
 	r.mu.Unlock()
-	return buildPointerTimeline(base, segs, clicks, highlights, dropdowns)
+	return buildPointerTimeline(base, segs, clicks, highlights, dropdowns, navTimes)
 }
 
-func buildPointerTimeline(base time.Time, segs []recordedSegment, clicks []recordedClick, highlights []recordedHighlight, dropdowns []recordedDropdown) video.PointerTimeline {
+func buildPointerTimeline(base time.Time, segs []recordedSegment, clicks []recordedClick, highlights []recordedHighlight, dropdowns []recordedDropdown, navTimes []time.Time) video.PointerTimeline {
 	toMS := func(t time.Time) int64 {
 		if base.IsZero() || t.IsZero() {
 			return 0
 		}
 		return max(0, t.Sub(base).Milliseconds())
 	}
+	navOffsets := make([]int64, 0, len(navTimes))
+	for _, nt := range navTimes {
+		if nt.IsZero() {
+			continue
+		}
+		navOffsets = append(navOffsets, toMS(nt))
+	}
+	sort.Slice(navOffsets, func(i, j int) bool { return navOffsets[i] < navOffsets[j] })
+	nextNavAfter := func(ms int64) (int64, bool) {
+		for _, n := range navOffsets {
+			if n > ms {
+				return n, true
+			}
+		}
+		return 0, false
+	}
+
 	tl := video.PointerTimeline{
 		Segments:   make([]video.CursorSegment, 0, len(segs)),
 		Clicks:     make([]video.ClickEvent, 0, len(clicks)),
@@ -274,12 +420,19 @@ func buildPointerTimeline(base time.Time, segs []recordedSegment, clicks []recor
 		if rel <= at {
 			rel = at + 75
 		}
+		durMS := int64(420)
+		if navMS, ok := nextNavAfter(at); ok && navMS < at+durMS {
+			durMS = max(80, navMS-at)
+			if rel > at+durMS {
+				rel = at + durMS
+			}
+		}
 		tl.Clicks = append(tl.Clicks, video.ClickEvent{
 			AtMS:       at,
 			ReleaseMS:  rel,
 			X:          c.x,
 			Y:          c.y,
-			DurationMS: 420,
+			DurationMS: durMS,
 		})
 	}
 	for _, h := range highlights {
@@ -287,6 +440,9 @@ func buildPointerTimeline(base time.Time, segs []recordedSegment, clicks []recor
 		en := toMS(h.endAt)
 		if en <= st {
 			en = st + 380
+		}
+		if navMS, ok := nextNavAfter(st); ok && navMS < en {
+			en = max(st+80, navMS)
 		}
 		tl.Highlights = append(tl.Highlights, video.HighlightEvent{
 			StartMS: st,
@@ -348,7 +504,7 @@ func (r *clipRecorder) onFrame(frame ScreencastFrame) {
 
 	r.mu.Lock()
 	if !r.stopped && r.started {
-		if r.firstFrameAt.IsZero() {
+		if r.firstFrameAt.IsZero() || ts.Before(r.firstFrameAt) {
 			r.firstFrameAt = ts
 		}
 		r.frames = append(r.frames, capturedFrame{path: framePath, at: ts})
@@ -369,7 +525,13 @@ func (r *clipRecorder) StopAndFlush(ctx context.Context, navigatedToApp bool) er
 	tempDir := r.tempDir
 	wasStarted := r.started
 	navigated := navigatedToApp || r.navigatedToApp
+	unsub := r.unsub
+	r.unsub = nil
 	r.mu.Unlock()
+
+	if unsub != nil {
+		unsub()
+	}
 
 	defer func() {
 		if tempDir != "" {
@@ -404,6 +566,7 @@ func (r *clipRecorder) StopAndFlush(ctx context.Context, navigatedToApp bool) er
 	recClicks := append([]recordedClick(nil), r.clicks...)
 	recHighlights := append([]recordedHighlight(nil), r.highlights...)
 	recDropdowns := append([]recordedDropdown(nil), r.dropdowns...)
+	recNavTimes := append([]time.Time(nil), r.navTimes...)
 	startedAt := r.startedAt
 	navigated = navigated || r.navigatedToApp
 	r.mu.Unlock()
@@ -418,6 +581,9 @@ func (r *clipRecorder) StopAndFlush(ctx context.Context, navigatedToApp bool) er
 	if len(frames) == 0 {
 		return nil
 	}
+	sort.SliceStable(frames, func(i, j int) bool {
+		return frames[i].at.Before(frames[j].at)
+	})
 
 	ffmpegPath, ffprobePath, err := video.FindFFmpeg()
 	if err != nil {
@@ -480,7 +646,7 @@ func (r *clipRecorder) StopAndFlush(ctx context.Context, navigatedToApp bool) er
 		})
 	}
 
-	timeline := buildPointerTimeline(baseTime, recSegs, recClicks, recHighlights, recDropdowns)
+	timeline := buildPointerTimeline(baseTime, recSegs, recClicks, recHighlights, recDropdowns, recNavTimes)
 
 	endHoldMS := r.endHold.Milliseconds()
 	if endHoldMS < 250 {

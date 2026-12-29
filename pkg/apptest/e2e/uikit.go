@@ -59,40 +59,67 @@ func (k *UIKit) NavClick(label string) error {
 
 	// Open mobile navigation drawer if present and closed.
 	if k.page.isRecording() {
-		ctx, cancel := context.WithTimeout(context.Background(), max(5*time.Second, k.page.timeout))
-		var togglePos struct {
-			Found bool    `json:"found"`
-			X     float64 `json:"x"`
-			Y     float64 `json:"y"`
-			BX    float64 `json:"bx"`
-			BY    float64 `json:"by"`
-			BW    float64 `json:"bw"`
-			BH    float64 `json:"bh"`
+		pacing := k.page.activePacing()
+		ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, k.page.timeout+pacing.MaxMove+pacing.ScrollSettle+pacing.PostClickDelay+k.page.slowMoDelay()))
+		type togglePosRect struct {
+			Found    bool    `json:"found"`
+			X        float64 `json:"x"`
+			Y        float64 `json:"y"`
+			BX       float64 `json:"bx"`
+			BY       float64 `json:"by"`
+			BW       float64 `json:"bw"`
+			BH       float64 `json:"bh"`
+			Scrolled bool    `json:"scrolled"`
 		}
-		_ = k.page.browser.Evaluate(ctx, `(() => {
-			const isVis = el => {
-				if (!el || !el.isConnected || el.hidden) return false;
-				const st = window.getComputedStyle(el);
-				if (!st || st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-				const r = el.getBoundingClientRect();
-				return r.width > 0 && r.height > 0;
-			};
-			const summary = document.querySelector('summary[aria-label="Toggle navigation"], header details > summary');
-			if (summary && isVis(summary)) {
-				const details = summary.closest('details');
-				if (details && !details.open) {
-					const r = summary.getBoundingClientRect();
-					return {found: true, x: r.left + r.width/2, y: r.top + r.height/2, bx: r.left, by: r.top, bw: r.width, bh: r.height};
+		findToggleJS := func(allowScroll bool) string {
+			return fmt.Sprintf(`(() => {
+				const allowScroll = %t;
+				const isVis = el => {
+					if (!el || !el.isConnected || el.hidden) return false;
+					const st = window.getComputedStyle(el);
+					if (!st || st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+					const r = el.getBoundingClientRect();
+					return r.width > 0 && r.height > 0;
+				};
+				const inVP = r => (
+					r.top >= 4 && r.left >= 4 &&
+					r.bottom <= (window.innerHeight || document.documentElement.clientHeight) - 4 &&
+					r.right <= (window.innerWidth || document.documentElement.clientWidth) - 4
+				);
+				let target = null;
+				const summary = document.querySelector('summary[aria-label="Toggle navigation"], header details > summary');
+				if (summary && isVis(summary)) {
+					const details = summary.closest('details');
+					if (details && !details.open) {
+						target = summary;
+					}
+				}
+				if (!target) {
+					const btn = document.querySelector('button[aria-label*="Toggle navigation" i], button[aria-label*="menu" i], [data-mobile-nav-toggle]');
+					if (btn && isVis(btn)) {
+						target = btn;
+					}
+				}
+				if (!target) return {found: false};
+				let scrolled = false;
+				if (allowScroll && !inVP(target.getBoundingClientRect())) {
+					target.scrollIntoView({behavior: 'smooth', block: 'center', inline: 'center'});
+					scrolled = true;
+				}
+				const r = target.getBoundingClientRect();
+				return {found: true, x: r.left + r.width/2, y: r.top + r.height/2, bx: r.left, by: r.top, bw: r.width, bh: r.height, scrolled};
+			})()`, allowScroll)
+		}
+		var togglePos togglePosRect
+		_ = k.page.browser.Evaluate(ctx, findToggleJS(true), &togglePos)
+		if togglePos.Found {
+			if togglePos.Scrolled && pacing.ScrollSettle > 0 {
+				sleepCtx(ctx, pacing.ScrollSettle)
+				var updated togglePosRect
+				if err := k.page.browser.Evaluate(ctx, findToggleJS(false), &updated); err == nil && updated.Found {
+					togglePos = updated
 				}
 			}
-			const btn = document.querySelector('button[aria-label*="Toggle navigation" i], button[aria-label*="menu" i], [data-mobile-nav-toggle]');
-			if (btn && isVis(btn)) {
-				const r = btn.getBoundingClientRect();
-				return {found: true, x: r.left + r.width/2, y: r.top + r.height/2, bx: r.left, by: r.top, bw: r.width, bh: r.height};
-			}
-			return {found: false};
-		})()`, &togglePos)
-		if togglePos.Found {
 			_ = k.page.clickAtPoint(ctx, togglePos.X, togglePos.Y, video.Rect{X: togglePos.BX, Y: togglePos.BY, W: togglePos.BW, H: togglePos.BH}, video.PointerHand)
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -190,17 +217,42 @@ func (k *UIKit) clickVisibleNavLink(label string, waitTimeout time.Duration) err
 			clickCtx, clickCancel := context.WithTimeout(context.Background(), max(10*time.Second, k.page.timeout+pacing.MaxMove+pacing.ScrollSettle+pacing.PostClickDelay+k.page.slowMoDelay()))
 			if recording && pos.Scrolled && pacing.ScrollSettle > 0 {
 				sleepCtx(clickCtx, pacing.ScrollSettle)
-				_ = k.page.browser.Evaluate(clickCtx, fmt.Sprintf(`(() => {
+				var updated struct {
+					Found bool    `json:"found"`
+					X     float64 `json:"x"`
+					Y     float64 `json:"y"`
+					BX    float64 `json:"bx"`
+					BY    float64 `json:"by"`
+					BW    float64 `json:"bw"`
+					BH    float64 `json:"bh"`
+				}
+				if rErr := k.page.browser.Evaluate(clickCtx, fmt.Sprintf(`(() => {
 					const needle = (%s).replace(/\s+/g, ' ').trim().toLowerCase();
 					const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+					const isVis = el => {
+						if (!el || !el.isConnected || el.hidden) return false;
+						let cur = el.parentElement;
+						while (cur) {
+							if (cur.tagName === 'DETAILS' && !cur.open) return false;
+							cur = cur.parentElement;
+						}
+						const st = window.getComputedStyle(el);
+						if (!st || st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+						const r = el.getBoundingClientRect();
+						return r.width > 0 && r.height > 0;
+					};
 					for (const a of document.querySelectorAll('nav a[href], [role="navigation"] a[href], aside a[href]')) {
-						const r = a.getBoundingClientRect();
-						if (r.width > 0 && r.height > 0 && norm(a.innerText || a.textContent).includes(needle)) {
+						if (!isVis(a)) continue;
+						if (norm(a.innerText || a.textContent).includes(needle)) {
+							const r = a.getBoundingClientRect();
 							return {found: true, x: r.left + r.width / 2, y: r.top + r.height / 2, bx: r.left, by: r.top, bw: r.width, bh: r.height};
 						}
 					}
 					return {found: false};
-				})()`, string(labelJSON)), &pos)
+				})()`, string(labelJSON)), &updated); rErr == nil && updated.Found {
+					pos.X, pos.Y = updated.X, updated.Y
+					pos.BX, pos.BY, pos.BW, pos.BH = updated.BX, updated.BY, updated.BW, updated.BH
+				}
 			}
 			clickErr := k.page.clickAtPoint(clickCtx, pos.X, pos.Y, video.Rect{X: pos.BX, Y: pos.BY, W: pos.BW, H: pos.BH}, video.PointerHand)
 			clickCancel()
@@ -390,7 +442,25 @@ func (k *UIKit) fillField(key, val string) error {
 			return false;
 		};
 		const findEl = () => {
-			let el = document.querySelector('[name="' + CSS.escape(key) + '"]');
+			let el = null;
+			const named = Array.from(document.querySelectorAll('[name="' + CSS.escape(key) + '"]'));
+			if (named.length > 0) {
+				if (named.every(n => n.tagName === 'INPUT' && (n.type || '').toLowerCase() === 'radio')) {
+					const valLower = norm(val).toLowerCase();
+					el = named.find(n => n.value === val) ||
+						named.find(n => {
+							if (n.id) {
+								const lbl = document.querySelector('label[for="' + CSS.escape(n.id) + '"]');
+								if (lbl && norm(lbl.textContent).toLowerCase() === valLower) return true;
+							}
+							const pl = n.closest('label');
+							return pl && norm(pl.textContent).toLowerCase() === valLower;
+						}) ||
+						named[0];
+				} else {
+					el = named[0];
+				}
+			}
 			if (!el) {
 				for (const lbl of document.querySelectorAll('label')) {
 					if (norm(lbl.textContent).toLowerCase().includes(keyLower)) {
@@ -516,12 +586,38 @@ func (k *UIKit) fillField(key, val string) error {
 		want := val == "true" || val == "1" || val == "on"
 		if probe.X > 0 || probe.Y > 0 {
 			if probe.Checked != want {
-				_ = k.page.clickAtPoint(ctx, probe.X, probe.Y, box, video.PointerHand)
+				if err := k.page.clickAtPoint(ctx, probe.X, probe.Y, box, video.PointerHand); err != nil {
+					return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
+				}
 			} else {
-				_ = k.page.focusAtPoint(ctx, probe.X, probe.Y, box, video.PointerHand)
+				// Already in desired state: glide smoothly, focus, and highlight
+				// without sending a click that would toggle it off.
+				if err := k.page.hoverAtPoint(ctx, probe.X, probe.Y, box, video.PointerHand); err != nil {
+					return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
+				}
+				_ = k.focusFieldJS(ctx, key)
 			}
 		}
-		if err := k.fillFieldInstant(key, val); err != nil {
+		if err := k.syncCheckedFieldJS(ctx, key, val, want); err != nil {
+			return err
+		}
+		return nil
+
+	case probe.InputTyp == "radio":
+		want := val != "false" && val != "0" && val != "off"
+		if probe.X > 0 || probe.Y > 0 {
+			if want {
+				if err := k.page.clickAtPoint(ctx, probe.X, probe.Y, box, video.PointerHand); err != nil {
+					return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
+				}
+			} else {
+				if err := k.page.hoverAtPoint(ctx, probe.X, probe.Y, box, video.PointerHand); err != nil {
+					return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
+				}
+				_ = k.focusFieldJS(ctx, key)
+			}
+		}
+		if err := k.syncCheckedFieldJS(ctx, key, val, want); err != nil {
 			return err
 		}
 		return nil
@@ -532,7 +628,7 @@ func (k *UIKit) fillField(key, val string) error {
 				return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
 			}
 		}
-		if pacing.TypeCharDelay > 0 && (probe.X > 0 || probe.Y > 0) {
+		if pacing.TypeCharDelay > 0 && (probe.X > 0 || probe.Y > 0) && !isStructuredInputType(probe.InputTyp) {
 			if err := k.setFieldValueJS(ctx, key, "", false); err != nil {
 				return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
 			}
@@ -557,6 +653,66 @@ func (k *UIKit) fillField(key, val string) error {
 		}
 		return nil
 	}
+}
+
+func (k *UIKit) syncCheckedFieldJS(ctx context.Context, key, val string, want bool) error {
+	var res struct {
+		Found bool   `json:"found"`
+		Error string `json:"error,omitempty"`
+	}
+	js := fmt.Sprintf(`(() => {
+		const key = (%s).trim();
+		const keyLower = key.toLowerCase();
+		const val = %s;
+		const want = %t;
+		const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+		let el = null;
+		const named = Array.from(document.querySelectorAll('[name="' + CSS.escape(key) + '"]'));
+		if (named.length > 0) {
+			if (named.every(n => n.tagName === 'INPUT' && (n.type || '').toLowerCase() === 'radio')) {
+				const valLower = norm(val).toLowerCase();
+				el = named.find(n => n.value === val) ||
+					named.find(n => {
+						if (n.id) {
+							const lbl = document.querySelector('label[for="' + CSS.escape(n.id) + '"]');
+							if (lbl && norm(lbl.textContent).toLowerCase() === valLower) return true;
+						}
+						const pl = n.closest('label');
+						return pl && norm(pl.textContent).toLowerCase() === valLower;
+					}) ||
+					named[0];
+			} else {
+				el = named[0];
+			}
+		}
+		if (!el) {
+			for (const lbl of document.querySelectorAll('label')) {
+				if (norm(lbl.textContent).toLowerCase().includes(keyLower)) {
+					const forId = lbl.getAttribute('for');
+					if (forId) el = document.getElementById(forId);
+					else el = lbl.querySelector('input, select, textarea');
+					if (el) break;
+				}
+			}
+		}
+		if (!el) return {found: false};
+		if (!!el.checked !== want) {
+			el.checked = want;
+			el.dispatchEvent(new Event('input', {bubbles: true}));
+			el.dispatchEvent(new Event('change', {bubbles: true}));
+		}
+		return {found: true};
+	})()`, mustJSON(key), mustJSON(val), want)
+	if err := k.page.browser.Evaluate(ctx, js, &res); err != nil {
+		return fmt.Errorf("e2e: ui/kit FillForm(%q): %w", key, err)
+	}
+	if !res.Found {
+		return fmt.Errorf("e2e: ui/kit FillForm: field %q not found by name, label, or placeholder", key)
+	}
+	if res.Error != "" {
+		return fmt.Errorf("e2e: ui/kit FillForm(%q): %s", key, res.Error)
+	}
+	return nil
 }
 
 func (k *UIKit) focusFieldJS(ctx context.Context, key string) error {
@@ -697,7 +853,25 @@ func (k *UIKit) fillFieldInstant(key, val string) error {
 		const val = %s;
 		const norm = s => (s || '').replace(/\s+/g, ' ').trim();
 
-		let el = document.querySelector('[name="' + CSS.escape(key) + '"]');
+		let el = null;
+		const named = Array.from(document.querySelectorAll('[name="' + CSS.escape(key) + '"]'));
+		if (named.length > 0) {
+			if (named.every(n => n.tagName === 'INPUT' && (n.type || '').toLowerCase() === 'radio')) {
+				const valLower = norm(val).toLowerCase();
+				el = named.find(n => n.value === val) ||
+					named.find(n => {
+						if (n.id) {
+							const lbl = document.querySelector('label[for="' + CSS.escape(n.id) + '"]');
+							if (lbl && norm(lbl.textContent).toLowerCase() === valLower) return true;
+						}
+						const pl = n.closest('label');
+						return pl && norm(pl.textContent).toLowerCase() === valLower;
+					}) ||
+					named[0];
+			} else {
+				el = named[0];
+			}
+		}
 		if (!el) {
 			for (const lbl of document.querySelectorAll('label')) {
 				if (norm(lbl.textContent).toLowerCase().includes(keyLower)) {
@@ -731,6 +905,8 @@ func (k *UIKit) fillFieldInstant(key, val string) error {
 			if (!ok) return {found: true, error: 'option not found: ' + val};
 		} else if (el.type === 'checkbox') {
 			el.checked = (val === 'true' || val === '1' || val === 'on');
+		} else if (el.type === 'radio') {
+			el.checked = (val !== 'false' && val !== '0' && val !== 'off');
 		} else {
 			const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
 			const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;

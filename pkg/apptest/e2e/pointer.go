@@ -288,6 +288,31 @@ func (p *Page) selectDropdown(
 	return nil
 }
 
+// hoverAtPoint smoothly glides to (tx, ty), records a subtle target highlight,
+// and dwells briefly so hover states/tooltips are clearly visible in video.
+// When recording is disabled, dispatches a single MoveMouse with 0ms delay.
+func (p *Page) hoverAtPoint(ctx context.Context, tx, ty float64, box video.Rect, style video.PointerStyle) error {
+	rec := p.getRecorder()
+	if rec == nil {
+		if mover, ok := p.browser.(MouseMover); ok {
+			return mover.MoveMouse(ctx, tx, ty)
+		}
+		return nil
+	}
+	pacing := p.activePacing()
+	if err := p.glideTo(ctx, tx, ty, normalizePointerStyle(style, video.PointerHand)); err != nil {
+		return err
+	}
+	if box.W > 0 && box.H > 0 {
+		hlStart := time.Now()
+		rec.RecordHighlight(hlStart, hlStart.Add(380*time.Millisecond), box)
+	}
+	if dwell := pacing.HoverDelay + p.slowMoDelay(); dwell > 0 {
+		sleepCtx(ctx, dwell)
+	}
+	return nil
+}
+
 // clickAtPoint glides to (tx, ty), hovers briefly, highlights box, presses and
 // releases with a click ripple, and dwells PostClickDelay + SlowMo. When
 // recording is disabled, dispatches browser.ClickAt immediately with 0ms delay.
@@ -332,10 +357,14 @@ func (p *Page) pressPoint(ctx context.Context, tx, ty float64, box video.Rect, s
 	}
 
 	pressAt := time.Now()
+	expectedRelease := pressAt.Add(max(75*time.Millisecond, pacing.PressDuration))
 	if mover, ok := p.browser.(MouseMover); ok {
 		if err := mover.MouseDown(ctx, tx, ty); err != nil {
 			return err
 		}
+		// Record the click at MouseDown so the ripple begins visibly on the target
+		// button before MouseUp can trigger a navigation away from the page.
+		clickIdx := rec.RecordClick(pressAt, expectedRelease, tx, ty)
 		if pacing.PressDuration > 0 {
 			sleepCtx(ctx, pacing.PressDuration)
 		}
@@ -343,13 +372,12 @@ func (p *Page) pressPoint(ctx context.Context, tx, ty float64, box video.Rect, s
 		if err := mover.MouseUp(ctx, tx, ty); err != nil {
 			return err
 		}
-		rec.RecordClick(pressAt, releaseAt, tx, ty)
+		rec.UpdateClickRelease(clickIdx, releaseAt)
 	} else {
+		rec.RecordClick(pressAt, expectedRelease, tx, ty)
 		if err := p.browser.ClickAt(ctx, tx, ty); err != nil {
 			return err
 		}
-		pressDur := max(75*time.Millisecond, pacing.PressDuration)
-		rec.RecordClick(pressAt, pressAt.Add(pressDur), tx, ty)
 	}
 
 	if postDelay > 0 {
@@ -422,6 +450,15 @@ func (p *Page) typeTextProgressive(
 func isTextualInputType(inputType string) bool {
 	switch strings.ToLower(strings.TrimSpace(inputType)) {
 	case "", "text", "email", "search", "url", "tel", "password", "textarea", "contenteditable":
+		return true
+	default:
+		return false
+	}
+}
+
+func isStructuredInputType(inputType string) bool {
+	switch strings.ToLower(strings.TrimSpace(inputType)) {
+	case "date", "time", "datetime-local", "month", "week", "color", "range":
 		return true
 	default:
 		return false

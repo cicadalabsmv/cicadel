@@ -502,9 +502,9 @@ strict single-match semantics unless narrowed with `.First()` or `.Nth(i)`:
   `ByLabel(label)`, `ByText(text)`, `ByPlaceholder(text)`, `ByTestID(id)`,
   `Locator(css)`, plus landmark scopes `Banner()`, `Main()`, `Nav()`, and
   `Dialog()`.
-- **Actions and assertions:** `Click()`, `Fill(value)`, `SelectOption(value)`,
-  `Submit()`, `Text()`, `Count()`, `ExpectVisible()`, `ExpectHidden()`,
-  `ExpectText(sub)`, `ExpectCount(n)`, and `WithTimeout(d)`.
+- **Actions and assertions:** `Hover()`, `Click()`, `Fill(value)`,
+  `SelectOption(value)`, `Submit()`, `Text()`, `Count()`, `ExpectVisible()`,
+  `ExpectHidden()`, `ExpectText(sub)`, `ExpectCount(n)`, and `WithTimeout(d)`.
 - **`page.Kit()` (`*UIKit`) helpers:** tailored to `pkg/ui/kit` primitives:
   `ExpectHeading`, `NavClick` (automatically expands the mobile `<details>`
   navigation drawer on narrow viewports), `ConfirmAction`, `ExpectDialog`,
@@ -550,7 +550,7 @@ go tool cicadel e2e record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|
   [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] \
   [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] \
   [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] \
-  [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] \
+  [--intro DUR] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] \
   [--json] [-- GO_TEST_ARGS]
 
 # Record iPhone, Google Pixel, and desktop reels in one command with automatic hardware frames
@@ -580,16 +580,20 @@ Recording pacing and cursor choreography are active **only** when
 | --- | --- | --- | --- | --- |
 | `fast` | `15` | `review` | `23` | Zero artificial glide, typing, or settle delays; 500ms end hold; cursor/ripples still rendered when `--cursor` is enabled. |
 | `review` (default) | `24` | `review` | `21` | Human-readable review pacing: curved pointer glides (220–460ms), real CSS `:hover`, click press & ripple highlights, progressive typing (32ms/char, capped at 900ms/field), smooth scroll settle, 950ms end hold, subtle transitions. |
-| `showcase` (alias `demo`) | `30` | `minimal` | `19` | Cinematic demo pacing (~1.35x `review`), 1400ms end hold, floating bottom-center step pills, higher H.264 fidelity. Pair with `--frame` for a browser window backdrop. |
+| `showcase` (alias `demo`) | `30` | `minimal` | `19` | Cinematic demo pacing (~1.35x `review`), 1400ms end hold, crisp 1.8s chapter intro title cards (with `Chapter X of Y` progress on multi-chapter reels), floating bottom-center chapter/step pills, higher H.264 fidelity. Pair with `--frame` for a browser or mobile device frame. |
 
 Overlay modes (`--overlay` / `CICADEL_E2E_OVERLAY`):
 
-- **`review`:** 2.2-second intro title cards (unless `--no-intro`), persistent
-  lower-third context bar, and active step pills.
-- **`minimal`:** no intro cards unless explicitly configured, and sleek floating
-  bottom-center translucent step pills only while a `page.Step(...)` caption is
-  active.
-- **`clean`:** no intro cards, lower-third bars, or step captions.
+- **`review`:** 2.2-second chapter intro title cards (with `Chapter X of Y`
+  progress on multi-chapter reels, unless `--no-intro` / `--intro 0s`),
+  persistent lower-third context bar, and active step pills.
+- **`minimal`:** 1.8-second chapter intro title cards (with `Chapter X of Y`
+  progress on multi-chapter reels, unless `--no-intro` / `--intro 0s`), and
+  sleek floating bottom-center translucent pills displaying the clean chapter
+  title before the first `page.Step(...)` (or throughout the clip when no steps
+  are emitted) and swapping smoothly to each active `page.Step(...)` caption.
+- **`clean`:** no intro cards, lower-third bars, or step captions (pure raw
+  footage).
 
 Additional recording controls:
 
@@ -604,7 +608,10 @@ Additional recording controls:
 - `--viewport` accepts comma-separated presets or dimensions (such as
   `iphone,pixel,desktop`) or `all` (`desktop`, `tablet`, `iphone`, `pixel`) to
   capture every viewport and compose a unified `manifest.json` in one run.
-- `--no-intro` omits chapter intro title cards even in `review` overlay mode.
+- `--intro DUR` sets the chapter intro title card duration (`0s..10s`; `--intro 0s`
+  disables intro cards just like `--no-intro`).
+- `--no-intro` omits chapter intro title cards in both `review` and `minimal` /
+  `showcase` modes.
 
 ### Brand, typography, and marketing video theming (`video.Theme`)
 

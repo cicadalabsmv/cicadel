@@ -278,6 +278,50 @@ func (l *Locator) waitStrictMatch(requireVisible bool, action, arg string) (loca
 	return last, fmt.Errorf("e2e: locator %s timed out after %v", l.String(), timeout)
 }
 
+// Hover waits for a unique visible element and moves the pointer over its
+// center (with curved Bezier glide and subtle target highlight when recording).
+func (l *Locator) Hover() error {
+	if !l.page.isRecording() {
+		probe, err := l.waitStrictMatch(true, "prepare_click", "")
+		if err != nil {
+			return err
+		}
+		if probe.X > 0 || probe.Y > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
+			defer cancel()
+			if err := l.page.hoverAtPoint(ctx, probe.X, probe.Y, probe.rect(), video.PointerStyle(probe.Style)); err != nil {
+				return fmt.Errorf("e2e: hover %s: %w", l.String(), err)
+			}
+		}
+		return nil
+	}
+
+	probe, err := l.waitStrictMatch(true, "prepare_click_smooth", "")
+	if err != nil {
+		return err
+	}
+	pacing := l.page.activePacing()
+	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+pacing.MaxMove+pacing.ScrollSettle+pacing.HoverDelay+l.page.slowMoDelay()))
+	defer cancel()
+
+	if probe.Scrolled && pacing.ScrollSettle > 0 {
+		sleepCtx(ctx, pacing.ScrollSettle)
+		if updated, rErr := l.evalProbe(ctx, "measure_rect", ""); rErr == nil && updated.Found {
+			if updated.Style == "" {
+				updated.Style = probe.Style
+			}
+			probe = updated
+		}
+	}
+
+	if probe.X > 0 || probe.Y > 0 {
+		if err := l.page.hoverAtPoint(ctx, probe.X, probe.Y, probe.rect(), video.PointerStyle(probe.Style)); err != nil {
+			return fmt.Errorf("e2e: hover %s: %w", l.String(), err)
+		}
+	}
+	return nil
+}
+
 // Click waits for a unique visible element and dispatches a real click at its center.
 func (l *Locator) Click() error {
 	if !l.page.isRecording() {
@@ -313,6 +357,9 @@ func (l *Locator) Click() error {
 	if probe.Scrolled && pacing.ScrollSettle > 0 {
 		sleepCtx(ctx, pacing.ScrollSettle)
 		if updated, rErr := l.evalProbe(ctx, "measure_rect", ""); rErr == nil && updated.Found {
+			if updated.Style == "" {
+				updated.Style = probe.Style
+			}
 			probe = updated
 		}
 	}
@@ -352,16 +399,19 @@ func (l *Locator) Fill(value string) error {
 		if updated, rErr := l.evalProbe(ctx, "measure_rect", ""); rErr == nil && updated.Found {
 			probe.X, probe.Y = updated.X, updated.Y
 			probe.BX, probe.BY, probe.BW, probe.BH = updated.BX, updated.BY, updated.BW, updated.BH
+			if updated.Style != "" {
+				probe.Style = updated.Style
+			}
 		}
 	}
 
 	if probe.X > 0 || probe.Y > 0 {
-		if err := l.page.focusAtPoint(ctx, probe.X, probe.Y, probe.rect(), video.PointerText); err != nil {
+		if err := l.page.focusAtPoint(ctx, probe.X, probe.Y, probe.rect(), normalizePointerStyle(video.PointerStyle(probe.Style), video.PointerText)); err != nil {
 			return fmt.Errorf("e2e: focus %s: %w", l.String(), err)
 		}
 	}
 
-	if pacing.TypeCharDelay > 0 && (probe.X > 0 || probe.Y > 0) {
+	if pacing.TypeCharDelay > 0 && (probe.X > 0 || probe.Y > 0) && !isStructuredInputType(probe.InputTyp) {
 		if _, err := l.evalProbe(ctx, "clear_focus", ""); err != nil {
 			return fmt.Errorf("e2e: clear %s: %w", l.String(), err)
 		}
@@ -462,25 +512,32 @@ func (l *Locator) Submit() error {
 	}
 
 	pacing := l.page.activePacing()
-	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+pacing.MaxMove+pacing.PostClickDelay+l.page.slowMoDelay()))
+	ctx, cancel := context.WithTimeout(context.Background(), max(10*time.Second, l.timeout+pacing.MaxMove+pacing.ScrollSettle+pacing.HoverDelay+pacing.PressDuration+pacing.PostClickDelay+l.page.slowMoDelay()))
 	defer cancel()
 	if probe, err := l.waitStrictMatch(false, "prepare_submit", ""); err == nil && (probe.X > 0 || probe.Y > 0) {
 		if probe.Scrolled && pacing.ScrollSettle > 0 {
 			sleepCtx(ctx, pacing.ScrollSettle)
 			if updated, rErr := l.evalProbe(ctx, "prepare_submit", "nosmooth"); rErr == nil && updated.Found {
+				if updated.Style == "" {
+					updated.Style = probe.Style
+				}
 				probe = updated
 			}
 		}
-		_ = l.page.glideTo(ctx, probe.X, probe.Y, video.PointerHand)
+		_ = l.page.glideTo(ctx, probe.X, probe.Y, normalizePointerStyle(video.PointerStyle(probe.Style), video.PointerHand))
 		if pacing.HoverDelay > 0 {
 			sleepCtx(ctx, pacing.HoverDelay)
 		}
+		pressAt := time.Now()
+		releaseAt := pressAt.Add(max(75*time.Millisecond, pacing.PressDuration))
 		if rec := l.page.getRecorder(); rec != nil {
-			now := time.Now()
 			if probe.BW > 0 && probe.BH > 0 {
-				rec.RecordHighlight(now, now.Add(380*time.Millisecond), probe.rect())
+				rec.RecordHighlight(pressAt, pressAt.Add(380*time.Millisecond), probe.rect())
 			}
-			rec.RecordClick(now, now.Add(max(75*time.Millisecond, pacing.PressDuration)), probe.X, probe.Y)
+			rec.RecordClick(pressAt, releaseAt, probe.X, probe.Y)
+		}
+		if pacing.PressDuration > 0 {
+			sleepCtx(ctx, pacing.PressDuration)
 		}
 	}
 	if _, err := l.waitStrictMatch(false, "submit", ""); err != nil {
@@ -784,6 +841,9 @@ const locatorRuntimeJS = `(() => {
     const cs = window.getComputedStyle(target);
     if (cs && cs.cursor === 'pointer') return 'pointer';
     if (cs && cs.cursor === 'text') return 'text';
+    if (target.closest && target.closest('a[href], button, summary, label, [role="button"], [role="link"], [role="tab"]')) {
+      return 'pointer';
+    }
     return 'arrow';
   };
 

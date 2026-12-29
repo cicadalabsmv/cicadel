@@ -233,6 +233,9 @@ func TestE2ECLIBadUsageAndInstall(t *testing.T) {
 		{"record", "--overlay", "invalid"},
 		{"record", "--slow-mo", "not-a-dur"},
 		{"record", "--slow-mo", "9s"},
+		{"record", "--intro", "not-a-dur"},
+		{"record", "--intro", "-1s"},
+		{"record", "--intro", "11s"},
 		{"record", "--fps", "0"},
 		{"record", "--fps", "61"},
 		{"record", "--theme", "invalid"},
@@ -687,6 +690,51 @@ func TestRecordMultiViewportEnv(t *testing.T) {
 	}
 	if !capturedOpts.BrowserFrame || capturedOpts.Theme.FrameStyle != "" {
 		t.Fatalf("expected BrowserFrame=true and empty/auto FrameStyle, got frame=%v style=%q", capturedOpts.BrowserFrame, capturedOpts.Theme.FrameStyle)
+	}
+
+	// 7. Verify --intro 2s and --intro 0s propagate cleanly to ComposeOptions.
+	e2eComposeVideo = func(_ context.Context, opts video.ComposeOptions) (video.Manifest, error) {
+		capturedOpts = opts
+		return video.Manifest{}, nil
+	}
+	out.Reset()
+	errOut.Reset()
+	err = runE2E(t.Context(), []string{
+		"record",
+		"--dir", dir,
+		"--profile", "showcase",
+		"--intro", "2s",
+		"--out", videosOut,
+		"--pkg", ".",
+		"--run", "TestRecordEnv",
+		"--role", "admin",
+		"--viewport", "tablet",
+	}, &out, &errOut)
+	if err != nil {
+		t.Fatalf("e2e record --intro 2s failed: %v\nstderr=%s", err, errOut.String())
+	}
+	if capturedOpts.IntroDuration != 2*time.Second || capturedOpts.NoIntro {
+		t.Fatalf("expected IntroDuration=2s NoIntro=false, got dur=%v noIntro=%v", capturedOpts.IntroDuration, capturedOpts.NoIntro)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	err = runE2E(t.Context(), []string{
+		"record",
+		"--dir", dir,
+		"--profile", "showcase",
+		"--intro", "0s",
+		"--out", videosOut,
+		"--pkg", ".",
+		"--run", "TestRecordEnv",
+		"--role", "admin",
+		"--viewport", "tablet",
+	}, &out, &errOut)
+	if err != nil {
+		t.Fatalf("e2e record --intro 0s failed: %v\nstderr=%s", err, errOut.String())
+	}
+	if capturedOpts.IntroDuration != 0 || !capturedOpts.NoIntro {
+		t.Fatalf("expected IntroDuration=0 NoIntro=true for --intro 0s, got dur=%v noIntro=%v", capturedOpts.IntroDuration, capturedOpts.NoIntro)
 	}
 }
 

@@ -1,8 +1,12 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1098,5 +1102,382 @@ func TestResolveVideoThemeEnvAndFile(t *testing.T) {
 	th := resolved.Theme
 	if th.Preset != video.ThemePresetLight || th.Accent != "#0ea5e9" || th.BackdropStart != "#f1f5f9" || th.BackdropEnd != "#e2e8f0" || th.FrameStyle != video.FrameStyleMinimal || th.BrandName != "OverrideBrand" || th.BrandURL != "app.launchpad.dev" || !th.HideFooter || th.FontPath != fontPath || th.CursorScale != 1.4 {
 		t.Fatalf("unexpected resolved theme: %+v", th)
+	}
+}
+
+func makeTestPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 30, G: 41, B: 59, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode test png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestBaselineFramePreventsFirstGlideClamping(t *testing.T) {
+	t.Parallel()
+
+	pngBytes := makeTestPNG(t)
+
+	t.Run("already navigated page captures frame_000000.png in Start before first glide", func(t *testing.T) {
+		t.Parallel()
+
+		fd := &fakeMouseDriver{fakeDriver: newFakeDriver()}
+		fd.screenshot = pngBytes
+		fd.evalFn = func(expr string, out any) error {
+			if out == nil {
+				return nil
+			}
+			if strings.Contains(expr, "broken_images") {
+				return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+			}
+			return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Create","tag":"button","x":420,"y":280,"bx":360,"by":260,"bw":120,"bh":40,"style":"pointer"}`), out)
+		}
+
+		s := NewSuite(t, Options{
+			Handler:     http.NewServeMux(),
+			Driver:      fd,
+			RecordVideo: true,
+			VideoOutDir: t.TempDir(),
+			Personas: map[string]Persona{
+				"admin": {Email: "admin@example.test", Password: "secret"},
+			},
+			LoginFunc: func(p *Page, _ Persona) error {
+				return p.GotoErr("/dashboard")
+			},
+			Video: VideoOptions{
+				Profile: VideoProfileReview,
+			},
+		})
+
+		var (
+			firstFrameName string
+			firstFrameSet  bool
+			firstSeg       video.CursorSegment
+			segCount       int
+		)
+		s.WithRoleContext("admin", func(p *Page) {
+			rec := p.getRecorder()
+			rec.mu.Lock()
+			if len(rec.frames) > 0 {
+				firstFrameName = filepath.Base(rec.frames[0].path)
+				firstFrameSet = !rec.firstFrameAt.IsZero()
+			}
+			rec.mu.Unlock()
+
+			// Simulate zero screencast frames arriving before the first click glide.
+			time.Sleep(35 * time.Millisecond)
+			if err := p.ByRole("button", "Create").Click(); err != nil {
+				t.Fatalf("Click: %v", err)
+			}
+			tl := rec.timelineSnapshot()
+			segCount = len(tl.Segments)
+			if segCount > 0 {
+				firstSeg = tl.Segments[0]
+			}
+		})
+
+		if firstFrameName != "frame_000000.png" || !firstFrameSet {
+			t.Fatalf("expected immediate baseline frame_000000.png in Start(), got name=%q firstFrameSet=%v", firstFrameName, firstFrameSet)
+		}
+		if segCount == 0 {
+			t.Fatal("expected at least 1 recorded cursor segment")
+		}
+		if firstSeg.StartMS <= 0 {
+			t.Fatalf("expected first glide StartMS > 0 (not clamped to 0ms), got %+v", firstSeg)
+		}
+		if firstSeg.EndMS <= firstSeg.StartMS {
+			t.Fatalf("expected first glide EndMS > StartMS, got %+v", firstSeg)
+		}
+	})
+
+	t.Run("public page GotoErr and Reload anchor baseline frame before first glide", func(t *testing.T) {
+		t.Parallel()
+
+		fd := &fakeMouseDriver{fakeDriver: newFakeDriver()}
+		fd.screenshot = pngBytes
+		fd.evalFn = func(expr string, out any) error {
+			if out == nil {
+				return nil
+			}
+			if strings.Contains(expr, "broken_images") {
+				return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+			}
+			return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Explore","tag":"a","x":500,"y":200,"bx":460,"by":184,"bw":80,"bh":32,"style":"pointer"}`), out)
+		}
+
+		s := NewSuite(t, Options{
+			Handler:     http.NewServeMux(),
+			Driver:      fd,
+			RecordVideo: true,
+			VideoOutDir: t.TempDir(),
+			Video: VideoOptions{
+				Profile: VideoProfileReview,
+			},
+		})
+
+		var framesAfterGoto, framesAfterReload int
+		var firstSeg video.CursorSegment
+		s.WithRoleContext("public", func(p *Page) {
+			rec := p.getRecorder()
+			p.Goto("/explore")
+			rec.mu.Lock()
+			framesAfterGoto = len(rec.frames)
+			rec.mu.Unlock()
+
+			if err := p.ByRole("link", "Explore").Click(); err != nil {
+				t.Fatalf("Click: %v", err)
+			}
+			tl := rec.timelineSnapshot()
+			if len(tl.Segments) > 0 {
+				firstSeg = tl.Segments[0]
+			}
+
+			time.Sleep(10 * time.Millisecond)
+			p.Reload()
+			rec.mu.Lock()
+			framesAfterReload = len(rec.frames)
+			rec.mu.Unlock()
+		})
+
+		if framesAfterGoto < 1 {
+			t.Fatalf("expected GotoErr to capture baseline frame, got %d", framesAfterGoto)
+		}
+		if framesAfterReload <= framesAfterGoto {
+			t.Fatalf("expected Reload to capture a fresh post-reload frame (before=%d after=%d)", framesAfterGoto, framesAfterReload)
+		}
+		if firstSeg.StartMS <= 0 || firstSeg.EndMS <= firstSeg.StartMS {
+			t.Fatalf("expected non-clamped first glide after GotoErr, got %+v", firstSeg)
+		}
+	})
+}
+
+func TestNavigationCapsInFlightClickRippleAndHighlight(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	tl := buildPointerTimeline(
+		base,
+		nil,
+		[]recordedClick{
+			// Click 1: stays on page A (no navigation within 420ms).
+			{at: base.Add(200 * time.Millisecond), releaseAt: base.Add(280 * time.Millisecond), x: 100, y: 100},
+			// Click 2: triggers main-frame navigation 140ms later.
+			{at: base.Add(1000 * time.Millisecond), releaseAt: base.Add(1080 * time.Millisecond), x: 200, y: 200},
+		},
+		[]recordedHighlight{
+			{startAt: base.Add(200 * time.Millisecond), endAt: base.Add(580 * time.Millisecond), box: video.Rect{X: 80, Y: 80, W: 40, H: 40}},
+			{startAt: base.Add(1000 * time.Millisecond), endAt: base.Add(1380 * time.Millisecond), box: video.Rect{X: 180, Y: 180, W: 40, H: 40}},
+		},
+		nil,
+		[]time.Time{base.Add(1140 * time.Millisecond)},
+	)
+
+	if len(tl.Clicks) != 2 {
+		t.Fatalf("expected 2 clicks, got %d", len(tl.Clicks))
+	}
+	if tl.Clicks[0].DurationMS != 420 {
+		t.Fatalf("non-navigating click DurationMS = %d, want 420", tl.Clicks[0].DurationMS)
+	}
+	if tl.Clicks[1].DurationMS != 140 {
+		t.Fatalf("navigating click DurationMS = %d, want 140 (capped at navigation)", tl.Clicks[1].DurationMS)
+	}
+	if tl.Highlights[0].EndMS != 580 {
+		t.Fatalf("non-navigating highlight EndMS = %d, want 580", tl.Highlights[0].EndMS)
+	}
+	if tl.Highlights[1].EndMS != 1140 {
+		t.Fatalf("navigating highlight EndMS = %d, want 1140 (capped at navigation)", tl.Highlights[1].EndMS)
+	}
+}
+
+func TestLocatorHoverAndMeasureRectPreservesStyle(t *testing.T) {
+	t.Parallel()
+
+	// Verify locatorRuntimeJS measure_rect calls packRect (which includes style: inferPointerStyle(target)).
+	if !strings.Contains(locatorRuntimeJS, "if (action === 'measure_rect') {\n    return packRect(el, false, '');\n  }") {
+		t.Fatal("locatorRuntimeJS measure_rect must return packRect(el, false, '') including cursor style")
+	}
+
+	t.Run("Hover records smooth glide and highlight without clicking, scrolled Click keeps PointerHand", func(t *testing.T) {
+		t.Parallel()
+
+		fd := &fakeMouseDriver{fakeDriver: newFakeDriver()}
+		fd.evalFn = func(expr string, out any) error {
+			if out == nil {
+				return nil
+			}
+			if strings.Contains(expr, "broken_images") {
+				return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+			}
+			if strings.Contains(expr, `"measure_rect"`) {
+				// Simulate a scrolled element returning updated coords + preserved pointer style.
+				return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Deploy","tag":"button","x":360,"y":420,"bx":300,"by":400,"bw":120,"bh":40,"style":"pointer"}`), out)
+			}
+			return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Deploy","tag":"button","x":360,"y":920,"bx":300,"by":900,"bw":120,"bh":40,"style":"pointer","scrolled":true}`), out)
+		}
+
+		s := NewSuite(t, Options{
+			Handler:     http.NewServeMux(),
+			Driver:      fd,
+			RecordVideo: true,
+			VideoOutDir: t.TempDir(),
+			Video: VideoOptions{
+				Profile: VideoProfileFast,
+			},
+		})
+
+		var hoverSegs, hoverClicks, hoverHLs int
+		var clickSegStyle video.PointerStyle
+		s.WithRoleContext("public", func(p *Page) {
+			p.Goto("/deploy")
+			if err := p.ByRole("button", "Deploy").Hover(); err != nil {
+				t.Fatalf("Hover: %v", err)
+			}
+			tlHover := p.getRecorder().timelineSnapshot()
+			hoverSegs = len(tlHover.Segments)
+			hoverClicks = len(tlHover.Clicks)
+			hoverHLs = len(tlHover.Highlights)
+
+			if err := p.ByRole("button", "Deploy").Click(); err != nil {
+				t.Fatalf("Click after scroll: %v", err)
+			}
+			tlClick := p.getRecorder().timelineSnapshot()
+			if len(tlClick.Segments) > 0 {
+				clickSegStyle = tlClick.Segments[len(tlClick.Segments)-1].Style
+			}
+		})
+
+		if hoverSegs != 1 || hoverClicks != 0 || hoverHLs != 1 {
+			t.Fatalf("Hover telemetry mismatch: segs=%d clicks=%d highlights=%d (want 1, 0, 1)", hoverSegs, hoverClicks, hoverHLs)
+		}
+		if clickSegStyle != video.PointerHand {
+			t.Fatalf("scrolled Click cursor style = %q, want %q", clickSegStyle, video.PointerHand)
+		}
+	})
+
+	t.Run("Hover has 0ms overhead when RecordVideo=false", func(t *testing.T) {
+		t.Parallel()
+
+		fd := &fakeMouseDriver{fakeDriver: newFakeDriver()}
+		fd.evalFn = func(expr string, out any) error {
+			if out == nil {
+				return nil
+			}
+			if strings.Contains(expr, "broken_images") {
+				return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+			}
+			return json.Unmarshal([]byte(`{"count":1,"found":true,"visible":true,"text":"Info","tag":"button","x":120,"y":80,"bx":90,"by":60,"bw":60,"bh":40,"style":"pointer"}`), out)
+		}
+
+		s := NewSuite(t, Options{
+			Handler:     http.NewServeMux(),
+			Driver:      fd,
+			RecordVideo: false,
+			Video: VideoOptions{
+				Profile: VideoProfileShowcase,
+				SlowMo:  2 * time.Second,
+			},
+		})
+
+		start := time.Now()
+		s.WithRoleContext("public", func(p *Page) {
+			p.Goto("/info")
+			if err := p.ByRole("button", "Info").Hover(); err != nil {
+				t.Fatalf("Hover: %v", err)
+			}
+		})
+		if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+			t.Fatalf("Hover with RecordVideo=false took %v, want <200ms", elapsed)
+		}
+		if fd.lastPage == nil || len(fd.lastPage.moves) != 1 || fd.lastPage.mouseDown != 0 {
+			t.Fatalf("expected 1 MoveMouse and 0 MouseDown for non-recording Hover")
+		}
+	})
+}
+
+func TestFillFormCheckboxRadioAndInputsCursorTelemetry(t *testing.T) {
+	t.Parallel()
+
+	fd := &fakeMouseDriver{fakeDriver: newFakeDriver()}
+	fd.evalFn = func(expr string, out any) error {
+		if out == nil {
+			return nil
+		}
+		if strings.Contains(expr, "broken_images") {
+			return json.Unmarshal([]byte(`{"broken_images":[],"overflow":false,"missing_csrf_forms":[],"dev_error_overlay":false}`), out)
+		}
+		switch {
+		case strings.Contains(expr, `"agree"`):
+			return json.Unmarshal([]byte(`{"found":true,"tag":"input","input_type":"checkbox","checked":false,"x":200,"y":120,"bx":190,"by":110,"bw":20,"bh":20}`), out)
+		case strings.Contains(expr, `"already_on"`):
+			return json.Unmarshal([]byte(`{"found":true,"tag":"input","input_type":"checkbox","checked":true,"x":200,"y":160,"bx":190,"by":150,"bw":20,"bh":20}`), out)
+		case strings.Contains(expr, `"plan"`):
+			return json.Unmarshal([]byte(`{"found":true,"tag":"input","input_type":"radio","checked":false,"x":200,"y":200,"bx":190,"by":190,"bw":20,"bh":20}`), out)
+		case strings.Contains(expr, `"due_date"`):
+			return json.Unmarshal([]byte(`{"found":true,"tag":"input","input_type":"date","checked":false,"x":300,"y":260,"bx":220,"by":240,"bw":160,"bh":40}`), out)
+		case strings.Contains(expr, `"email"`):
+			return json.Unmarshal([]byte(`{"found":true,"tag":"input","input_type":"email","checked":false,"x":300,"y":320,"bx":220,"by":300,"bw":160,"bh":40}`), out)
+		default:
+			return json.Unmarshal([]byte(`{"found":true}`), out)
+		}
+	}
+
+	s := NewSuite(t, Options{
+		Handler:     http.NewServeMux(),
+		Driver:      fd,
+		RecordVideo: true,
+		VideoOutDir: t.TempDir(),
+		Video: VideoOptions{
+			Profile: VideoProfileFast,
+		},
+	})
+
+	var tl video.PointerTimeline
+	s.WithRoleContext("public", func(p *Page) {
+		p.Goto("/signup")
+		if err := p.Kit().FillForm(map[string]string{
+			"agree":      "true",
+			"already_on": "true",
+			"plan":       "pro",
+			"due_date":   "2026-06-15",
+			"email":      "ada@example.test",
+		}); err != nil {
+			t.Fatalf("FillForm: %v", err)
+		}
+		tl = p.getRecorder().timelineSnapshot()
+	})
+
+	// 5 fields -> 5 cursor glide segments and 5 target highlights!
+	if len(tl.Segments) != 5 {
+		t.Fatalf("expected 5 cursor segments (1 per field), got %d: %+v", len(tl.Segments), tl.Segments)
+	}
+	if len(tl.Highlights) != 5 {
+		t.Fatalf("expected 5 target highlights (1 per field), got %d", len(tl.Highlights))
+	}
+	// 4 clicks (agree, plan, due_date, email); already_on must NOT click/toggle off!
+	if len(tl.Clicks) != 4 {
+		t.Fatalf("expected 4 click ripples (skipping click on already-checked checkbox), got %d", len(tl.Clicks))
+	}
+	if fd.lastPage == nil || fd.lastPage.mouseDown != 4 || fd.lastPage.mouseUp != 4 {
+		t.Fatalf("expected exactly 4 MouseDown/MouseUp pairs (no toggle-off on already_on), got down=%d up=%d", fd.lastPage.mouseDown, fd.lastPage.mouseUp)
+	}
+	// Sorted field order: agree (hand), already_on (hand), due_date (text), email (text), plan (hand).
+	wantStyles := []video.PointerStyle{
+		video.PointerHand,
+		video.PointerHand,
+		video.PointerText,
+		video.PointerText,
+		video.PointerHand,
+	}
+	for i, want := range wantStyles {
+		if tl.Segments[i].Style != want {
+			t.Errorf("segment[%d].Style = %q, want %q", i, tl.Segments[i].Style, want)
+		}
 	}
 }

@@ -64,7 +64,7 @@ func printE2EHelp(out io.Writer) {
 	fmt.Fprintln(out, "  test [--dir DIR] [--pkg PKG] [--run PATTERN] [--race] [--timeout DUR] [-- GO_TEST_ARGS]")
 	fmt.Fprintln(out, "    Run fast headless E2E tests with CICADEL_E2E_VIDEO=0 (zero ffmpeg requirement)")
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "  record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|iphone|pixel|all|WxH[,...]] [--profile fast|review|showcase] [--overlay review|minimal|clean] [--cursor=true|false] [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
+	fmt.Fprintln(out, "  record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|iphone|pixel|all|WxH[,...]] [--profile fast|review|showcase] [--overlay review|minimal|clean] [--cursor=true|false] [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] [--intro DUR] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
 	fmt.Fprintln(out, "    Record workflow E2E videos with animated cursor, pacing profiles, brand theming, device frames, and per-role chaptered MP4 reels")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "  gallery [--dir DIR] [--in MANIFEST] [--out DIR] [--serve] [--addr HOST:PORT]")
@@ -255,6 +255,7 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 	brandURLRaw := fs.String("brand-url", "", "custom URL or title displayed in showcase frame bar")
 	fontRaw := fs.String("font", "", "path to custom TrueType/OpenType font (.ttf, .otf, .ttc)")
 	cursorScale := fs.Float64("cursor-scale", 0, "cursor size multiplier (0.5..2.0, default 1.0)")
+	introRaw := fs.String("intro", "", "chapter intro card duration (0s..10s; 0s disables intro cards; empty uses overlay default)")
 	noIntro := fs.Bool("no-intro", false, "disable chapter intro title cards")
 	outDir := fs.String("out", "", "output directory for merged reels and manifest.json (default <dir>/videos)")
 	keepClips := fs.Bool("keep-clips", false, "preserve raw per-test clips under <out>/clips")
@@ -271,7 +272,7 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 		return nil
 	})
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: cicadel e2e record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|iphone|pixel|all|WxH[,...]] [--profile fast|review|showcase] [--overlay review|minimal|clean] [--cursor=true|false] [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
+		fmt.Fprintln(fs.Output(), "usage: cicadel e2e record [--dir DIR] [--role ROLE] [--viewport desktop|tablet|mobile|iphone|pixel|all|WxH[,...]] [--profile fast|review|showcase] [--overlay review|minimal|clean] [--cursor=true|false] [--slow-mo DUR] [--fps N] [--frame] [--frame-style auto|macos|minimal|browser|iphone|pixel] [--theme slate|light|midnight|sunset|emerald] [--theme-file PATH] [--accent HEX] [--bg HEX[,HEX]] [--brand TEXT] [--brand-url TEXT] [--font PATH] [--cursor-scale FLOAT] [--intro DUR] [--no-intro] [--out DIR] [--keep-clips] [--pkg PKG] [--run PATTERN] [--timeout DUR] [--json] [-- GO_TEST_ARGS]")
 		fmt.Fprintln(fs.Output())
 		fs.PrintDefaults()
 	}
@@ -317,6 +318,19 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 		d, err := time.ParseDuration(trimmedSlow)
 		if err != nil || d < 0 || d > 5*time.Second {
 			return usage("invalid --slow-mo %q: expected duration between 0s and 5s", *slowMoRaw)
+		}
+	}
+
+	var introDur time.Duration
+	if trimmedIntro := strings.TrimSpace(*introRaw); trimmedIntro != "" {
+		d, err := time.ParseDuration(trimmedIntro)
+		if err != nil || d < 0 || d > 10*time.Second {
+			return usage("invalid --intro %q: expected duration between 0s and 10s", *introRaw)
+		}
+		if d == 0 {
+			*noIntro = true
+		} else {
+			introDur = d
 		}
 	}
 
@@ -570,17 +584,18 @@ func runE2ERecord(ctx context.Context, args []string, out, errOut io.Writer) err
 	}
 
 	manifest, err := e2eComposeVideo(ctx, video.ComposeOptions{
-		ClipsDir:     clipsDir,
-		OutDir:       absOutDir,
-		KeepClips:    *keepClips,
-		FFmpegPath:   ffmpegPath,
-		FFprobePath:  ffprobePath,
-		Profile:      string(parsedProfile),
-		Overlay:      string(parsedOverlay),
-		FPS:          *fpsVal,
-		BrowserFrame: *browserFrame,
-		NoIntro:      *noIntro,
-		Theme:        resolvedTheme,
+		ClipsDir:      clipsDir,
+		OutDir:        absOutDir,
+		KeepClips:     *keepClips,
+		FFmpegPath:    ffmpegPath,
+		FFprobePath:   ffprobePath,
+		IntroDuration: introDur,
+		Profile:       string(parsedProfile),
+		Overlay:       string(parsedOverlay),
+		FPS:           *fpsVal,
+		BrowserFrame:  *browserFrame,
+		NoIntro:       *noIntro,
+		Theme:         resolvedTheme,
 	})
 	if err != nil {
 		return err

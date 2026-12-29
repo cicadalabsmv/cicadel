@@ -309,7 +309,9 @@ func (p *Page) GotoErr(pathOrURL string) error {
 		p.health.markNavigated(target)
 	}
 	if rec := p.getRecorder(); rec != nil {
+		navDoneAt := time.Now()
 		rec.MarkNavigated()
+		rec.EnsureFrameSince(ctx, navDoneAt)
 		if d := p.activePacing().NavSettle; d > 0 {
 			time.Sleep(d)
 		}
@@ -325,7 +327,10 @@ func (p *Page) Reload() *Page {
 	if err := p.browser.Reload(ctx); err != nil {
 		p.suite.t.Fatalf("e2e: Reload: %v", err)
 	}
-	if p.isRecording() {
+	if rec := p.getRecorder(); rec != nil {
+		navDoneAt := time.Now()
+		rec.MarkNavigated()
+		rec.EnsureFrameSince(ctx, navDoneAt)
 		if d := p.activePacing().NavSettle; d > 0 {
 			time.Sleep(d)
 		}
