@@ -139,7 +139,7 @@ func BuildBackfillReport(opts BackfillOptions) (BackfillReport, error) {
 				docsStatus = "missing"
 				break
 			}
-			if f.Code == CodeDocsStale {
+			if f.Code == CodeDocsStale || f.Code == CodeInvalidDocSchema {
 				docsStatus = "stale"
 			}
 		}
@@ -528,6 +528,9 @@ func FormatBackfillText(w io.Writer, rep BackfillReport) error {
 			return err
 		}
 		if _, err := io.WriteString(w, "  - Primary flow:  // cicadel:workflow <ID> role=<slug> ... (or urls.WithWorkflow / ResourceConfig.Workflow)\n"); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, "  - EARS criteria: // cicadel:ears WHEN <trigger>, THE <system> SHALL <response> (or Spec.AcceptanceCriteria)\n"); err != nil {
 			return err
 		}
 		if _, err := io.WriteString(w, "  - Sibling views: // cicadel:workflow-part <ID> step=\"...\" (or urls.WithWorkflowPart)\n"); err != nil {

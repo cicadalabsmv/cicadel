@@ -316,3 +316,250 @@ func Routes() []urls.Route {
 		t.Fatalf("expected backfill guidance footer in FormatCheckText:\n%s", out)
 	}
 }
+
+func TestCheckInvalidEARSAndStrictDocSchema(t *testing.T) {
+	// 1. Invalid // cicadel:ears directive must fail with workflow:invalid_ears even in non-strict mode.
+	earsRoot := t.TempDir()
+	writeProjectFile(t, earsRoot, "apps/help/views.go", `package help
+
+import (
+	"net/http"
+
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+)
+
+// cicadel:workflow ADMIN-01 role=admin cadence=daily title="Manage Help Guides"
+// As an admin, I want to manage help guides so that users find answers quickly.
+// cicadel:ears Admins can edit help guides and see a success message.
+func HandleGuides(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func Routes() []urls.Route {
+	return []urls.Route{
+		urls.Path("GET", "/admin/help", "help:index", HandleGuides),
+	}
+}
+`)
+
+	earsRep, err := Check(CheckOptions{Dir: earsRoot, Strict: false, CheckDocs: false})
+	if err != nil {
+		t.Fatalf("Check invalid EARS: %v", err)
+	}
+	if earsRep.OK {
+		t.Fatal("expected check to fail on invalid EARS acceptance criterion")
+	}
+	foundInvalidEARS := false
+	for _, f := range earsRep.Findings {
+		if f.Code == CodeInvalidEARS {
+			foundInvalidEARS = true
+			if f.Severity != SeverityError || f.WorkflowID != "ADMIN-01" {
+				t.Errorf("unexpected invalid_ears finding: %+v", f)
+			}
+		}
+	}
+	if !foundInvalidEARS {
+		t.Fatalf("expected %s finding, got %+v", CodeInvalidEARS, earsRep.Findings)
+	}
+
+	// 2. Strict doc schema validator catches LLM-bloat prose, tables, missing frontmatter,
+	//    extra headings, and non-EARS acceptance criteria in agentdocs/workflows/*.md.
+	docRoot := t.TempDir()
+	writeProjectFile(t, docRoot, "apps/help/views.go", `package help
+
+import (
+	"net/http"
+
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+)
+
+// cicadel:workflow ADMIN-01 role=admin cadence=daily title="Manage Help Guides"
+// As an admin, I want to manage help guides so that users find answers quickly.
+// cicadel:ears WHEN an admin saves a guide, THE system SHALL persist the guide and show a notice.
+func HandleGuides(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func Routes() []urls.Route {
+	return []urls.Route{
+		urls.Path("GET", "/admin/help", "help:index", HandleGuides),
+	}
+}
+`)
+	writeProjectFile(t, docRoot, "apps/help/help_e2e_test.go", `package help
+
+import "testing"
+
+// cicadel:e2e ADMIN-01
+func TestHelpE2E(t *testing.T) {}
+`)
+	if _, err := Generate(GenerateOptions{Dir: docRoot}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	// Hand-edit admin.md with LLM prose, summary table, extra heading, and non-EARS criterion.
+	bloatedAdmin := `---
+schema: cicadel.workflows.v1
+role: admin
+description: Admin workflows for this application.
+---
+
+This document explains all admin workflows in the application.
+
+| ID | Title |
+| --- | --- |
+| ADMIN-01 | Manage Help Guides |
+
+## ADMIN-01: Manage Help Guides
+
+**User Story:** As an admin, I want to manage help guides so that users find answers quickly.
+
+### Overview
+Some extra freeform paragraph that should not be here.
+
+### Acceptance Criteria
+1. Admins can save guides easily.
+`
+	if err := os.WriteFile(filepath.Join(docRoot, "agentdocs", "workflows", "admin.md"), []byte(bloatedAdmin), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Also tamper README.md to have no frontmatter and freeform prose.
+	if err := os.WriteFile(filepath.Join(docRoot, "agentdocs", "workflows", "README.md"), []byte("# Workflow Catalog\n\nWelcome to our workflows.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	docRep, err := Check(CheckOptions{Dir: docRoot, Strict: false, CheckDocs: true})
+	if err != nil {
+		t.Fatalf("Check bloated docs: %v", err)
+	}
+	if docRep.OK {
+		t.Fatal("expected check to fail on schema-violating docs")
+	}
+
+	var schemaMsgs []string
+	staleFiles := map[string]bool{}
+	for _, f := range docRep.Findings {
+		switch f.Code {
+		case CodeInvalidDocSchema:
+			if f.Severity != SeverityError {
+				t.Errorf("invalid_doc_schema severity = %q, want error", f.Severity)
+			}
+			if f.Command != "cicadel workflows generate" {
+				t.Errorf("invalid_doc_schema command = %q, want cicadel workflows generate", f.Command)
+			}
+			schemaMsgs = append(schemaMsgs, f.File+":"+f.Message)
+		case CodeDocsStale:
+			staleFiles[f.File] = true
+		}
+	}
+	allSchema := strings.Join(schemaMsgs, "\n")
+	for _, want := range []string{
+		"freeform prose or content before the first",
+		"Markdown tables are not allowed",
+		`unexpected section heading "### Overview"`,
+		"must follow EARS syntax",
+		`must start on line 1 with YAML frontmatter delimiter "---"`,
+	} {
+		if !strings.Contains(allSchema, want) {
+			t.Errorf("expected schema finding containing %q, got:\n%s", want, allSchema)
+		}
+	}
+	if !staleFiles["agentdocs/workflows/admin.md"] || !staleFiles["agentdocs/workflows/README.md"] {
+		t.Errorf("expected stale findings alongside schema findings, got: %v", staleFiles)
+	}
+
+	// Regenerating fixes both invalid_doc_schema and docs_stale.
+	if _, err := Generate(GenerateOptions{Dir: docRoot}); err != nil {
+		t.Fatalf("regenerate: %v", err)
+	}
+	cleanRep, err := Check(CheckOptions{Dir: docRoot, Strict: true, CheckDocs: true})
+	if err != nil {
+		t.Fatalf("Check clean after regenerate: %v", err)
+	}
+	if !cleanRep.OK || len(cleanRep.Findings) != 0 {
+		t.Fatalf("expected clean strict check after regenerate, got ok=%v findings=%+v", cleanRep.OK, cleanRep.Findings)
+	}
+}
+
+func TestValidateWorkflowMarkdownEdgeCases(t *testing.T) {
+	cases := []struct {
+		name     string
+		file     string
+		content  string
+		wantSub  string
+		wantZero bool
+	}{
+		{
+			name:    "missing frontmatter",
+			file:    "admin.md",
+			content: "## ADMIN-01: Test\n",
+			wantSub: `must start on line 1 with YAML frontmatter delimiter "---"`,
+		},
+		{
+			name:    "unterminated frontmatter",
+			file:    "admin.md",
+			content: "---\nschema: cicadel.workflows.v1\n",
+			wantSub: "unterminated YAML frontmatter",
+		},
+		{
+			name:    "wrong schema version",
+			file:    "admin.md",
+			content: "---\nschema: legacy.v0\nrole: admin\ndescription: Admin.\n---\n\n## ADMIN-01: Test\n\n**User Story:** As an admin, I want to test so that checks pass.\n",
+			wantSub: `frontmatter schema must be "cicadel.workflows.v1"`,
+		},
+		{
+			name:    "role mismatch with filename",
+			file:    "admin.md",
+			content: "---\nschema: cicadel.workflows.v1\nrole: member\ndescription: Member.\n---\n\n## MEMBER-01: Test\n\n**User Story:** As a member, I want to test so that checks pass.\n",
+			wantSub: `does not match filename "admin.md"`,
+		},
+		{
+			name:    "missing user story after heading",
+			file:    "admin.md",
+			content: "---\nschema: cicadel.workflows.v1\nrole: admin\ndescription: Admin.\n---\n\n## ADMIN-01: Test\n\n### Traceability\n- `e2e`: `None`\n",
+			wantSub: `must be immediately followed by "**User Story:**`,
+		},
+		{
+			name:    "invalid traceability bullet",
+			file:    "admin.md",
+			content: "---\nschema: cicadel.workflows.v1\nrole: admin\ndescription: Admin.\n---\n\n## ADMIN-01: Test\n\n**User Story:** As an admin, I want to test so that checks pass.\n\n### Traceability\n- random note\n",
+			wantSub: `lines under "### Traceability"`,
+		},
+		{
+			name:    "readme with table",
+			file:    "README.md",
+			content: "---\nschema: cicadel.workflows.index.v1\ndescription: Index.\ncounts:\n  workflows: 0\nroles: []\n---\n\n## Roles\n| Role | Count |\n",
+			wantSub: "Markdown tables are not allowed",
+		},
+		{
+			name:     "valid minimal role doc",
+			file:     "admin.md",
+			content:  "---\nschema: cicadel.workflows.v1\nrole: admin\ndescription: Admin workflows.\n---\n\n## ADMIN-01: Manage Guides\n\n**User Story:** As an admin, I want to manage guides so that docs stay current.\n\n### Acceptance Criteria\n1. WHEN an admin saves a guide, THE system SHALL persist the guide.\n\n### Traceability\n- `route`: `CRUD /admin/guides` (`apps/guides/views.go:10`)\n- `e2e`: `Full` (`TestGuidesE2E`, `apps/guides/e2e_test.go:5`)\n",
+			wantZero: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := ValidateWorkflowMarkdown(tc.file, []byte(tc.content))
+			if tc.wantZero {
+				if len(errs) != 0 {
+					t.Fatalf("expected 0 errors, got %+v", errs)
+				}
+				return
+			}
+			if len(errs) == 0 {
+				t.Fatalf("expected schema error containing %q, got none", tc.wantSub)
+			}
+			var msgs []string
+			for _, e := range errs {
+				msgs = append(msgs, e.Message)
+			}
+			joined := strings.Join(msgs, "\n")
+			if !strings.Contains(joined, tc.wantSub) {
+				t.Fatalf("expected error containing %q, got:\n%s", tc.wantSub, joined)
+			}
+		})
+	}
+}

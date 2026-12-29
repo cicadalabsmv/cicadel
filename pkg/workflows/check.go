@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -21,6 +22,8 @@ const (
 	CodeInvalidStory       = "workflow:invalid_story"
 	CodeInvalidRole        = "workflow:invalid_role"
 	CodeInvalidCadence     = "workflow:invalid_cadence"
+	CodeInvalidEARS        = "workflow:invalid_ears"
+	CodeInvalidDocSchema   = "workflow:invalid_doc_schema"
 	CodeUnknownE2EID       = "workflow:unknown_e2e_id"
 	CodeUnknownPartTarget  = "workflow:unknown_part_target"
 	CodeDocsStale          = "workflow:docs_stale"
@@ -257,7 +260,7 @@ func Check(opts CheckOptions) (CheckReport, error) {
 		})
 	}
 
-	// 5. Generated Markdown catalog freshness check.
+	// 5. Generated Markdown catalog schema & freshness check.
 	if opts.CheckDocs {
 		_, statErr := os.Stat(outDir)
 		switch {
@@ -275,6 +278,36 @@ func Check(opts CheckOptions) (CheckReport, error) {
 		case statErr != nil:
 			return CheckReport{}, fmt.Errorf("workflows.Check: stat %s: %w", outDir, statErr)
 		default:
+			entries, readDirErr := os.ReadDir(outDir)
+			if readDirErr != nil {
+				return CheckReport{}, fmt.Errorf("workflows.Check: readdir %s: %w", outDir, readDirErr)
+			}
+			var mdNames []string
+			for _, entry := range entries {
+				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+					continue
+				}
+				mdNames = append(mdNames, entry.Name())
+			}
+			sort.Strings(mdNames)
+			for _, name := range mdNames {
+				data, readErr := os.ReadFile(filepath.Join(outDir, name))
+				if readErr != nil {
+					return CheckReport{}, fmt.Errorf("workflows.Check: read %s: %w", filepath.Join(outDir, name), readErr)
+				}
+				for _, serr := range ValidateWorkflowMarkdown(name, data) {
+					findings = append(findings, Finding{
+						Code:     CodeInvalidDocSchema,
+						Severity: SeverityError,
+						File:     "agentdocs/workflows/" + name,
+						Line:     serr.Line,
+						Message:  serr.Message,
+						FixHint:  fixHintForCode(CodeInvalidDocSchema),
+						Command:  "cicadel workflows generate",
+					})
+				}
+			}
+
 			stale, err := checkCatalogFreshness(cat, outDir)
 			if err != nil {
 				return CheckReport{}, err
@@ -326,7 +359,7 @@ func Check(opts CheckOptions) (CheckReport, error) {
 		} else {
 			summary.Warnings++
 		}
-		if f.Code == CodeDocsMissing || f.Code == CodeDocsStale {
+		if f.Code == CodeDocsMissing || f.Code == CodeDocsStale || f.Code == CodeInvalidDocSchema {
 			docsNeedAction = true
 		}
 	}
@@ -475,6 +508,10 @@ func fixHintForCode(code string) string {
 		return `Write a user story matching "As a(n) <role>, I want to <action> so that <outcome>".`
 	case CodeInvalidCadence:
 		return "Use one of: daily, weekly, monthly, setup, self-service, on-demand (or omit cadence)."
+	case CodeInvalidEARS:
+		return `Write EARS acceptance criteria using WHEN/WHILE/IF...THEN/WHERE/THE <system> SHALL [NOT] <response> (for example: "WHEN an admin submits a valid form, THE system SHALL save the record.").`
+	case CodeInvalidDocSchema:
+		return "Do not hand-edit or add freeform prose or tables to agentdocs/workflows/*.md; put structured specs and // cicadel:ears criteria in Go source and regenerate."
 	default:
 		return ""
 	}

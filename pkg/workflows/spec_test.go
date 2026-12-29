@@ -106,12 +106,84 @@ func TestValidationHelpers(t *testing.T) {
 	}
 }
 
+func TestValidEARSStatement(t *testing.T) {
+	valid := []string{
+		// Event-driven (comma, optional THEN, or uppercase THE)
+		"WHEN an admin submits a valid guide form, THE system SHALL save the guide and display a confirmation notice.",
+		"WHEN an admin submits a valid guide form, THEN THE system SHALL save the guide.",
+		"WHEN an admin clicks Publish THEN THE publishing service SHALL mark the article live.",
+		"WHEN an admin submits a form THE system SHALL persist changes.",
+		"when an admin creates, edits, or deletes a guide, the help center shall update the search index.",
+		"WHEN an admin deletes a draft, THE system SHALL NOT remove published revisions.",
+		// State-driven
+		"WHILE a workspace is suspended, THE system SHALL NOT accept write mutations.",
+		"while in maintenance mode, the portal shall display a read-only banner.",
+		"WHILE a job is running THE worker pool SHALL report live progress.",
+		// Unwanted behavior / Conditional (IF ... THEN required)
+		"IF a non-admin requests `/admin/help`, THEN THE system SHALL deny access with HTTP 403 or redirect to login.",
+		"if the CSRF token is missing THEN the server shall reject the request with HTTP 403.",
+		"IF an email address is already registered, THEN THE system SHALL NOT create a duplicate account.",
+		// Optional feature
+		"WHERE SSO is enabled, THE system SHALL route sign-in through the identity provider.",
+		"where audit logging is active, the backend shall record every admin mutation.",
+		"WHERE dark mode is configured THE UI kit SHALL apply dark surface tokens.",
+		// Ubiquitous
+		"THE system SHALL set Cache-Control: no-store on all authenticated HTML responses.",
+		"the API gateway shall not expose secrets in error responses.",
+		"THE `views.Resource` handler SHALL enforce tenant scoping on every query.",
+	}
+	for _, stmt := range valid {
+		if !ValidEARSStatement(stmt) {
+			t.Errorf("ValidEARSStatement(%q) = false, want true", stmt)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"Admins can create and edit guides.",
+		"System should save the guide.",
+		"THE system should save the guide.",
+		"THE system must save the guide.",
+		"A system SHALL save the guide.",
+		"System SHALL save the guide.",
+		"THE SHALL save the guide.",
+		"THE  SHALL save the guide.",
+		"THE system SHALL",
+		"THE system SHALL .",
+		"THE system SHALL NOT",
+		"THE system SHALL NOT .",
+		"THE system SHALLNOT fail.",
+		"THE system, when busy, SHALL queue requests.",
+		"WHEN an admin submits a form, the guide is saved.",
+		"WHEN an admin submits the form SHALL save it.",
+		"WHEN , THE system SHALL save the guide.",
+		"WHILE , THE system SHALL wait.",
+		"WHERE , THE system SHALL enable the feature.",
+		"IF a non-admin requests /admin/help, THE system SHALL deny access.",
+		"IF , THEN THE system SHALL deny access.",
+		"IF a non-admin requests /admin/help, THEN THE  SHALL deny access.",
+		"THE system SHALL respond\nwith multiple lines.",
+		"THE marshaller runs quickly.",
+	}
+	for _, stmt := range invalid {
+		if ValidEARSStatement(stmt) {
+			t.Errorf("ValidEARSStatement(%q) = true, want false", stmt)
+		}
+	}
+}
+
 func TestValidateSpec(t *testing.T) {
 	valid := Spec{
-		ID:      "ADMIN-01",
-		Roles:   []string{"admin", "manager"},
-		Title:   "Manage Articles",
-		Story:   "As an admin, I want to create and publish articles so that readers stay informed.",
+		ID:          "ADMIN-01",
+		Roles:       []string{"admin", "manager"},
+		Title:       "Manage Articles",
+		Description: "Create, edit, and publish editorial articles.",
+		Story:       "As an admin, I want to create and publish articles so that readers stay informed.",
+		AcceptanceCriteria: []string{
+			"WHEN an admin submits a valid article, THE system SHALL publish the article.",
+			"IF a non-admin requests `/admin/articles`, THEN THE system SHALL deny access with HTTP 403.",
+		},
 		Cadence: "daily",
 		Handoffs: []Handoff{
 			{ToWorkflowID: "MEMBER-02", Description: "Published article appears in feed"},
@@ -145,6 +217,9 @@ func TestValidateSpec(t *testing.T) {
 		Roles:   []string{"Admin", "bad!role"},
 		Story:   "just manage stuff",
 		Cadence: "hourly",
+		AcceptanceCriteria: []string{
+			"Admins should be able to save articles without errors.",
+		},
 		Handoffs: []Handoff{
 			{ToWorkflowID: "nope"},
 		},
@@ -154,7 +229,7 @@ func TestValidateSpec(t *testing.T) {
 	for _, e := range errs {
 		codes = append(codes, e.Code)
 	}
-	for _, want := range []string{CodeInvalidID, CodeInvalidRole, CodeInvalidStory, CodeInvalidCadence} {
+	for _, want := range []string{CodeInvalidID, CodeInvalidRole, CodeInvalidStory, CodeInvalidCadence, CodeInvalidEARS} {
 		if !slices.Contains(codes, want) {
 			t.Errorf("expected error code %q in %v", want, codes)
 		}
@@ -164,9 +239,13 @@ func TestValidateSpec(t *testing.T) {
 	valid.Endpoints = []Endpoint{{Method: "POST", Path: "/articles/confirm", Step: "confirm"}}
 	cloned := valid.Clone()
 	cloned.Roles[0] = "mutated"
+	cloned.AcceptanceCriteria[0] = "mutated"
 	cloned.Endpoints[0].Step = "tampered"
 	if valid.Roles[0] != "admin" {
 		t.Fatal("Clone shared Roles backing array")
+	}
+	if valid.AcceptanceCriteria[0] == "mutated" {
+		t.Fatal("Clone shared AcceptanceCriteria backing array")
 	}
 	if valid.Endpoints[0].Step != "confirm" {
 		t.Fatal("Clone shared Endpoints backing array")
@@ -180,9 +259,11 @@ func TestParseDocComment(t *testing.T) {
 	comment := `
 // HandleArticles manages publishing.
 //
-// cicadel:workflow ADMIN-01 role=admin,manager cadence=daily title="Manage Articles" route="POST /articles"
+// cicadel:workflow ADMIN-01 role=admin,manager cadence=daily title="Manage Articles" description="Publish and update articles." route="POST /articles"
 // As an admin, I want to create and publish articles
 // so that readers stay informed.
+// cicadel:ears WHEN an admin submits a valid article, THE system SHALL publish the article and display a confirmation notice.
+// cicadel:accept "IF a non-admin requests /articles, THEN THE system SHALL deny access with HTTP 403."
 // cicadel:deny member="403 Forbidden" anonymous="302 /accounts/login"
 // cicadel:handoff MEMBER-02 "Published article appears in member feed"
 `
@@ -196,8 +277,8 @@ func TestParseDocComment(t *testing.T) {
 	if !slices.Equal(spec.Roles, []string{"admin", "manager"}) {
 		t.Errorf("Roles = %v, want [admin manager]", spec.Roles)
 	}
-	if spec.Cadence != "daily" || spec.Title != "Manage Articles" {
-		t.Errorf("Cadence=%q Title=%q", spec.Cadence, spec.Title)
+	if spec.Cadence != "daily" || spec.Title != "Manage Articles" || spec.Description != "Publish and update articles." {
+		t.Errorf("Cadence=%q Title=%q Description=%q", spec.Cadence, spec.Title, spec.Description)
 	}
 	if spec.Method != "POST" || spec.Path != "/articles" {
 		t.Errorf("Method=%q Path=%q", spec.Method, spec.Path)
@@ -205,6 +286,13 @@ func TestParseDocComment(t *testing.T) {
 	wantStory := "As an admin, I want to create and publish articles so that readers stay informed."
 	if spec.Story != wantStory {
 		t.Errorf("Story = %q, want %q", spec.Story, wantStory)
+	}
+	wantEARS := []string{
+		"WHEN an admin submits a valid article, THE system SHALL publish the article and display a confirmation notice.",
+		"IF a non-admin requests /articles, THEN THE system SHALL deny access with HTTP 403.",
+	}
+	if !slices.Equal(spec.AcceptanceCriteria, wantEARS) {
+		t.Errorf("AcceptanceCriteria = %#v, want %#v", spec.AcceptanceCriteria, wantEARS)
 	}
 	wantDeny := []string{"member: 403 Forbidden", "anonymous: 302 /accounts/login"}
 	if !slices.Equal(spec.NegativeBoundaries, wantDeny) {
@@ -227,6 +315,57 @@ func TestParseDocComment(t *testing.T) {
 	partKeyed, ok := ParseDocComment(`// cicadel:workflow-part workflow=CHECKOUT-01 "confirm order"`)
 	if !ok || partKeyed.PartOf != "CHECKOUT-01" || partKeyed.Step != "confirm order" {
 		t.Fatalf("unexpected keyed part spec: ok=%v spec=%+v", ok, partKeyed)
+	}
+}
+
+func TestParseSpecCompositeLiteralEARSAndDescription(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, "apps/help/views.go", `package help
+
+import (
+	"net/http"
+
+	"github.com/cicadalabsmv/cicadel/pkg/urls"
+	"github.com/cicadalabsmv/cicadel/pkg/workflows"
+)
+
+func handleGuides(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func Routes() []urls.Route {
+	return []urls.Route{
+		urls.WithWorkflow(
+			urls.Path("GET", "/admin/help", "help:index", handleGuides),
+			workflows.Spec{
+				ID:          "ADMIN-01",
+				Roles:       []string{"admin"},
+				Title:       "Manage Help Guides",
+				Description: "Organize help categories and guides.",
+				Story:       "As an admin, I want to manage help guides so that users have accurate documentation.",
+				AcceptanceCriteria: []string{
+					"WHEN an admin saves a guide, THE system SHALL persist the guide and show a confirmation notice.",
+					"THE system SHALL set Cache-Control: no-store on authenticated HTML responses.",
+				},
+			},
+		),
+	}
+}
+`)
+
+	cat, err := ScanDir(root)
+	if err != nil {
+		t.Fatalf("ScanDir: %v", err)
+	}
+	if len(cat.Workflows) != 1 {
+		t.Fatalf("Workflows = %+v, want 1", cat.Workflows)
+	}
+	w := cat.Workflows[0]
+	if w.Description != "Organize help categories and guides." {
+		t.Errorf("Description = %q", w.Description)
+	}
+	if len(w.AcceptanceCriteria) != 2 || !ValidEARSStatement(w.AcceptanceCriteria[0]) || !ValidEARSStatement(w.AcceptanceCriteria[1]) {
+		t.Errorf("AcceptanceCriteria = %#v", w.AcceptanceCriteria)
 	}
 }
 

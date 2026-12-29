@@ -22,6 +22,7 @@ import (
 
 // cicadel:workflow ADMIN-01 role=admin cadence=daily title="Publish Article"
 // As an admin, I want to publish articles so that members can read updates.
+// cicadel:ears WHEN an admin submits a valid article, THE system SHALL publish the article and display a confirmation notice.
 // cicadel:deny member="403 Forbidden" anonymous="302 /accounts/login"
 // cicadel:handoff MEMBER-01 "Published article appears in member feed"
 func handlePublish(w http.ResponseWriter, r *http.Request) {
@@ -142,36 +143,72 @@ func TestGenerateDeterminismAndFreshness(t *testing.T) {
 		}
 	}
 
-	// Verify README.md sections and content.
+	// Every generated Markdown file must pass strict schema validation.
+	for name, data := range snapshot {
+		if schemaErrs := ValidateWorkflowMarkdown(name, data); len(schemaErrs) != 0 {
+			t.Errorf("%s failed ValidateWorkflowMarkdown: %+v\n%s", name, schemaErrs, string(data))
+		}
+	}
+
+	// Verify README.md strict YAML frontmatter + zero-prose/zero-table structure.
 	readme := string(snapshot["README.md"])
+	if !strings.HasPrefix(readme, "---\nschema: cicadel.workflows.index.v1\n") {
+		t.Errorf("README.md missing YAML frontmatter schema:\n%s", readme)
+	}
+	if strings.Contains(readme, "\n| ") {
+		t.Errorf("README.md must not contain Markdown tables:\n%s", readme)
+	}
 	for _, expected := range []string{
-		"## Role Index",
-		"[admin.md](./admin.md)",
-		"[member.md](./member.md)",
-		"## Role x Module Capability Matrix",
-		"| `articles` |",
-		"| `billing` |",
-		"`ADMIN-01`",
-		"`ADMIN-02`",
-		"## Cross-Role End-to-End Lifecycle Chains",
+		"description: Workflow catalog index for this application.",
+		"generated_by: cicadel workflows generate",
+		"roles:",
+		"modules:",
+		"module: articles",
+		"module: billing",
+		"## Roles",
+		"[`admin`](./admin.md)",
+		"[`member`](./member.md)",
+		"## Lifecycle Chains",
 		"`ADMIN-01` (admin) -> `MEMBER-01` (member) -> `PUBLIC-01` (public)",
-		"## E2E Coverage & Parity Audit",
-		"`PUBLIC-01`",
+		"## Audit",
+		"- `uncovered`: `PUBLIC-01`",
 	} {
 		if !strings.Contains(readme, expected) {
 			t.Errorf("README.md missing %q:\n%s", expected, readme)
 		}
 	}
 
-	// Verify admin.md excludes internal routes and includes detail fields.
+	// Verify admin.md starts with YAML frontmatter and jumps immediately to ## ADMIN-01:
+	// with zero prose paragraphs or Markdown tables before or inside workflows.
 	adminDoc := string(snapshot["admin.md"])
+	if !strings.HasPrefix(adminDoc, "---\nschema: cicadel.workflows.v1\nrole: admin\n") {
+		t.Errorf("admin.md missing strict YAML frontmatter:\n%s", adminDoc)
+	}
+	if strings.Contains(adminDoc, "\n| ") {
+		t.Errorf("admin.md must not contain Markdown tables:\n%s", adminDoc)
+	}
+	_, afterFM, hasFM := strings.Cut(strings.TrimPrefix(adminDoc, "---\n"), "\n---\n")
+	if !hasFM {
+		t.Fatalf("admin.md missing closing frontmatter delimiter:\n%s", adminDoc)
+	}
+	if !strings.HasPrefix(strings.TrimLeft(afterFM, "\n"), "## ADMIN-01: Publish Article\n") {
+		t.Errorf("admin.md must start workflows immediately after frontmatter, got:\n%s", afterFM)
+	}
 	for _, expected := range []string{
+		"description: Admin workflows for this application.",
+		"generated_by: cicadel workflows generate",
+		"  - id: ADMIN-01",
+		"    route: POST /articles/publish",
 		"## ADMIN-01: Publish Article",
-		"As an admin, I want to publish articles so that members can read updates.",
-		"`POST /articles/publish`",
-		"member: 403 Forbidden",
-		"`admin` -> `member` (`MEMBER-01`): Published article appears in member feed",
-		"`TestArticleLifecycleE2E`",
+		"**User Story:** As an admin, I want to publish articles so that members can read updates.",
+		"### Acceptance Criteria",
+		"1. WHEN an admin submits a valid article, THE system SHALL publish the article and display a confirmation notice.",
+		"2. IF member requests `POST /articles/publish`, THEN THE system SHALL enforce 403 Forbidden.",
+		"3. IF anonymous requests `POST /articles/publish`, THEN THE system SHALL enforce 302 /accounts/login.",
+		"4. WHEN ADMIN-01 completes, THE system SHALL hand off from admin to member (MEMBER-01): Published article appears in member feed.",
+		"### Traceability",
+		"- `route`: `POST /articles/publish` (`apps/articles/views.go:",
+		"- `e2e`: `Full` (`TestArticleLifecycleE2E`, `apps/articles/e2e_test.go:",
 	} {
 		if !strings.Contains(adminDoc, expected) {
 			t.Errorf("admin.md missing %q:\n%s", expected, adminDoc)
@@ -278,11 +315,16 @@ func Routes() []urls.Route {
 		t.Fatal(err)
 	}
 	doc := string(docBytes)
+	if errs := ValidateWorkflowMarkdown("customer.md", docBytes); len(errs) != 0 {
+		t.Fatalf("customer.md failed strict schema validation: %+v\n%s", errs, doc)
+	}
 	for _, want := range []string{
 		"## CHECKOUT-01: Complete Checkout",
-		"- **Connected Views:**",
-		"`POST /checkout/shipping` (`handleShipping`) — shipping (`apps/checkout/views.go:",
-		"`POST /checkout/confirm` (`handleConfirm`) — confirm (`apps/checkout/views.go:",
+		"### Traceability",
+		"- `views`: `POST /checkout/shipping` (`apps/checkout/views.go:",
+		`step: "shipping")`,
+		"- `views`: `POST /checkout/confirm` (`apps/checkout/views.go:",
+		`step: "confirm")`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("customer.md missing %q:\n%s", want, doc)

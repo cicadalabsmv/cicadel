@@ -23,9 +23,14 @@ const (
 )
 
 var (
-	workflowIDPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]{2,}$`)
-	roleSlugPattern   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-	userStoryPattern  = regexp.MustCompile(`^(?i:as an?) ([a-zA-Z][a-zA-Z0-9 _-]*),\s*(?i:i want to) (.+?)\s+(?i:so that) (.+)$`)
+	workflowIDPattern   = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]{2,}$`)
+	roleSlugPattern     = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	userStoryPattern    = regexp.MustCompile(`^(?i:as an?) ([a-zA-Z][a-zA-Z0-9 _-]*),\s*(?i:i want to) (.+?)\s+(?i:so that) (.+)$`)
+	earsModalPattern    = regexp.MustCompile(`(?i)\bshall(?:\s+not)?\b`)
+	earsCommaThenTheRe  = regexp.MustCompile(`^(.+?),\s*(?:(?i:then)\s+)?(?i:the)\s+([^,;]+)$`)
+	earsSpaceThenTheRe  = regexp.MustCompile(`^(.+?)\s+(?i:then)\s+(?i:the)\s+([^,;]+)$`)
+	earsSpaceUpperTheRe = regexp.MustCompile(`^(.+?)\s+THE\s+([^,;]+)$`)
+	earsIfThenTheRe     = regexp.MustCompile(`^(.+?)(?:,\s*|\s+)(?i:then)\s+(?i:the)\s+([^,;]+)$`)
 )
 
 // Spec describes a user-facing workflow requirement attached to a route,
@@ -36,7 +41,9 @@ type Spec struct {
 	Step               string     `json:"step,omitempty"`
 	Roles              []string   `json:"roles,omitempty"`
 	Title              string     `json:"title,omitempty"`
+	Description        string     `json:"description,omitempty"`
 	Story              string     `json:"story,omitempty"`
+	AcceptanceCriteria []string   `json:"acceptance_criteria,omitempty"`
 	Cadence            string     `json:"cadence,omitempty"`
 	Module             string     `json:"module,omitempty"`
 	Method             string     `json:"method,omitempty"`
@@ -91,6 +98,7 @@ func PartSpec(workflowID string, step ...string) Spec {
 func (s Spec) Clone() Spec {
 	out := s
 	out.Roles = slices.Clone(s.Roles)
+	out.AcceptanceCriteria = slices.Clone(s.AcceptanceCriteria)
 	out.NegativeBoundaries = slices.Clone(s.NegativeBoundaries)
 	out.Handoffs = slices.Clone(s.Handoffs)
 	out.Endpoints = slices.Clone(s.Endpoints)
@@ -181,6 +189,94 @@ func ValidCadence(cadence string) bool {
 	}
 }
 
+// ValidEARSStatement reports whether s conforms to strict EARS (Easy Approach
+// to Requirements Syntax) with non-empty clauses and a required SHALL / SHALL NOT
+// modal verb:
+//   - Event-driven:  WHEN <trigger>, [THEN] THE <system> SHALL [NOT] <response>
+//   - State-driven:  WHILE <state>, THE <system> SHALL [NOT] <response>
+//   - Unwanted/Cond: IF <condition>, THEN THE <system> SHALL [NOT] <response>
+//   - Optional:      WHERE <feature>, THE <system> SHALL [NOT] <response>
+//   - Ubiquitous:    THE <system> SHALL [NOT] <response>
+func ValidEARSStatement(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" || strings.ContainsAny(trimmed, "\n\r") {
+		return false
+	}
+	loc := earsModalPattern.FindStringIndex(trimmed)
+	if loc == nil {
+		return false
+	}
+	left := strings.TrimSpace(trimmed[:loc[0]])
+	right := strings.TrimSpace(trimmed[loc[1]:])
+	if !hasMeaningfulText(right) {
+		return false
+	}
+
+	lowerLeft := strings.ToLower(left)
+	switch {
+	case hasKeywordPrefix(lowerLeft, "when"):
+		rest := strings.TrimSpace(left[len("when"):])
+		return matchEARSConditionalLeft(rest, false)
+	case hasKeywordPrefix(lowerLeft, "while"):
+		rest := strings.TrimSpace(left[len("while"):])
+		return matchEARSConditionalLeft(rest, false)
+	case hasKeywordPrefix(lowerLeft, "where"):
+		rest := strings.TrimSpace(left[len("where"):])
+		return matchEARSConditionalLeft(rest, false)
+	case hasKeywordPrefix(lowerLeft, "if"):
+		rest := strings.TrimSpace(left[len("if"):])
+		return matchEARSConditionalLeft(rest, true)
+	case hasKeywordPrefix(lowerLeft, "the"):
+		system := strings.TrimSpace(left[len("the"):])
+		if strings.ContainsAny(system, ",;") {
+			return false
+		}
+		return hasMeaningfulText(system)
+	default:
+		return false
+	}
+}
+
+func hasKeywordPrefix(lower, kw string) bool {
+	if !strings.HasPrefix(lower, kw) || len(lower) <= len(kw) {
+		return false
+	}
+	next := lower[len(kw)]
+	return next == ' ' || next == '\t'
+}
+
+func matchEARSConditionalLeft(rest string, requireThen bool) bool {
+	if rest == "" {
+		return false
+	}
+	if requireThen {
+		m := earsIfThenTheRe.FindStringSubmatch(rest)
+		if len(m) != 3 {
+			return false
+		}
+		return hasMeaningfulText(m[1]) && hasMeaningfulText(m[2])
+	}
+	for _, re := range []*regexp.Regexp{earsCommaThenTheRe, earsSpaceThenTheRe, earsSpaceUpperTheRe} {
+		if m := re.FindStringSubmatch(rest); len(m) == 3 {
+			return hasMeaningfulText(m[1]) && hasMeaningfulText(m[2])
+		}
+	}
+	return false
+}
+
+func hasMeaningfulText(s string) bool {
+	trimmed := strings.TrimSpace(strings.Trim(strings.TrimSpace(s), ",.;:!?"))
+	if trimmed == "" {
+		return false
+	}
+	for _, r := range trimmed {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // NormalizeRole trims surrounding whitespace, lowercases the role, and replaces
 // internal spaces with hyphens.
 func NormalizeRole(role string) string {
@@ -239,6 +335,15 @@ func ValidateSpec(spec Spec) []ValidationError {
 				Field:   "cadence",
 				Message: fmt.Sprintf("cadence %q must be one of daily, weekly, monthly, setup, self-service, on-demand", spec.Cadence),
 			})
+		}
+		for i, ac := range spec.AcceptanceCriteria {
+			if !ValidEARSStatement(ac) {
+				errs = append(errs, ValidationError{
+					Code:    CodeInvalidEARS,
+					Field:   fmt.Sprintf("acceptance_criteria[%d]", i),
+					Message: fmt.Sprintf("acceptance criterion %q must follow EARS syntax (WHEN/WHILE/IF...THEN/WHERE/THE <system> SHALL [NOT] <response>)", ac),
+				})
+			}
 		}
 		return errs
 	}
@@ -309,6 +414,16 @@ func ValidateSpec(spec Spec) []ValidationError {
 				Code:    CodeInvalidID,
 				Field:   "handoffs",
 				Message: fmt.Sprintf("handoff target workflow ID %q must match ^[A-Z][A-Z0-9_]*-[0-9]{2,}$", h.ToWorkflowID),
+			})
+		}
+	}
+
+	for i, ac := range spec.AcceptanceCriteria {
+		if !ValidEARSStatement(ac) {
+			errs = append(errs, ValidationError{
+				Code:    CodeInvalidEARS,
+				Field:   fmt.Sprintf("acceptance_criteria[%d]", i),
+				Message: fmt.Sprintf("acceptance criterion %q must follow EARS syntax (WHEN/WHILE/IF...THEN/WHERE/THE <system> SHALL [NOT] <response>)", ac),
 			})
 		}
 	}

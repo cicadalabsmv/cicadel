@@ -60,6 +60,8 @@ function, route registration, or `views.NewResource` call:
 ```go
 // cicadel:workflow EDITOR-01 role=editor,admin cadence=daily title="Publish Article" route="POST /articles/{id}/publish"
 // As an editor, I want to publish a reviewed draft so that readers can view it on the public blog.
+// cicadel:ears WHEN an editor submits a valid publish request, THE system SHALL publish the article and display a confirmation notice.
+// cicadel:ears IF an unauthenticated or non-editor user requests `/articles/{id}/publish`, THEN THE system SHALL deny access with HTTP 403 or redirect to login.
 // cicadel:deny "members and anonymous visitors receive 403 or login redirect"
 // cicadel:handoff from=editor to=public PUBLIC-01 "Published article appears in the public feed"
 func PublishArticle(w http.ResponseWriter, r *http.Request) {
@@ -71,12 +73,32 @@ Supported doc-comment directives:
 
 | Directive | Syntax and meaning |
 | --- | --- |
-| `// cicadel:workflow` | Declares a user-facing workflow. Accepts positional or `id=` workflow ID plus `role=`/`roles=` (comma-separated lowercase slugs), optional `cadence=`, `title=`, `story=`, `route="METHOD /path"`, `module=`, and `auth=`. If `story=` is omitted, the lines immediately following the directive form the user story. |
+| `// cicadel:workflow` | Declares a user-facing workflow. Accepts positional or `id=` workflow ID plus `role=`/`roles=` (comma-separated lowercase slugs), optional `cadence=`, `title=`, `description=`/`desc=`, `story=`, `route="METHOD /path"`, `module=`, and `auth=`. If `story=` is omitted, the lines immediately following the directive form the user story. |
+| `// cicadel:ears` / `// cicadel:accept` | Repeatable EARS (Easy Approach to Requirements Syntax) acceptance criterion rendered as numbered items under `### Acceptance Criteria` in `{role}.md`. Every statement must use `SHALL` or `SHALL NOT` in one of the five EARS forms below. |
 | `// cicadel:workflow-part` | Links an additional view, handler, or route into an existing multi-view workflow without creating duplicate workflow IDs. Accepts positional or `id=`/`workflow=` parent ID plus optional `step="..."`, `route="METHOD /path"`, and `module=`. |
-| `// cicadel:deny` | Documents one or more negative authorization or tenant-isolation boundaries enforced by the workflow. |
-| `// cicadel:handoff` | Records a cross-role lifecycle transition to another workflow ID (`from=`, `to=`, positional or `id=`/`target=`/`workflow=`, and description or `desc=`/`description=`). |
+| `// cicadel:deny` | Documents one or more negative authorization or tenant-isolation boundaries enforced by the workflow (rendered as EARS `IF ... THEN THE system SHALL ...` items under `### Acceptance Criteria`). |
+| `// cicadel:handoff` | Records a cross-role lifecycle transition to another workflow ID (`from=`, `to=`, positional or `id=`/`target=`/`workflow=`, and description or `desc=`/`description=`; rendered as an EARS `WHEN <ID> completes, THE system SHALL hand off ...` item). |
 | `// cicadel:workflow-internal` | Marks a route or handler as intentionally internal (for example health checks, metrics, or webhook callbacks). Accepts an optional `reason="..."` or positional reason text. |
 | `// cicadel:e2e` | Placed on a `*_test.go` test function to link one or more comma-separated workflow IDs (`// cicadel:e2e EDITOR-01,PUBLIC-01`). |
+
+### EARS acceptance criteria (`// cicadel:ears` and `Spec.AcceptanceCriteria`)
+
+Cicadel enforces strict **EARS (Easy Approach to Requirements Syntax)** — the
+same structured requirements notation popularized by Kiro — on every
+`// cicadel:ears` / `// cicadel:accept` directive and every item in
+`Spec.AcceptanceCriteria`. Keywords are case-insensitive, all clauses must be
+non-empty, and `SHALL` (or `SHALL NOT`) is required:
+
+| Pattern | Grammar | Example |
+| --- | --- | --- |
+| **Event-driven** | `WHEN <trigger>, [THEN] THE <system> SHALL [NOT] <response>` | `WHEN an admin submits a valid guide form, THE system SHALL save the guide and display a confirmation notice.` |
+| **State-driven** | `WHILE <state>, THE <system> SHALL [NOT] <response>` | `WHILE a workspace is suspended, THE system SHALL NOT accept new write mutations.` |
+| **Unwanted / Conditional** | `IF <condition>, THEN THE <system> SHALL [NOT] <response>` | `IF a non-admin requests /admin/help, THEN THE system SHALL deny access with HTTP 403 or redirect to login.` |
+| **Optional feature** | `WHERE <feature>, THE <system> SHALL [NOT] <response>` | `WHERE SSO is enabled, THE system SHALL route sign-in through the identity provider.` |
+| **Ubiquitous** | `THE <system> SHALL [NOT] <response>` | `THE system SHALL set Cache-Control: no-store on all authenticated HTML responses.` |
+
+Any `AcceptanceCriteria` item that violates EARS syntax fails `workflows check`
+immediately with `workflow:invalid_ears` (even outside `--strict`).
 
 ### Multi-view & capability-level workflows (`cicadel:workflow-part` and `urls.WithWorkflowPart`)
 
@@ -124,9 +146,10 @@ routes := []urls.Route{
 }
 ```
 
-- Connected parts are attached under `Connected Views` in the parent workflow's
-  generated `{role}.md` catalog and checked with the parent workflow's role
-  parity rules (such as `Cache-Control: no-store` on authenticated HTML views).
+- Connected parts are attached as `` - `views`: ... `` entries under
+  `### Traceability` in the parent workflow's generated `{role}.md` catalog and
+  checked with the parent workflow's role parity rules (such as
+  `Cache-Control: no-store` on authenticated HTML views).
 - Referencing an undeclared workflow ID from `cicadel:workflow-part` or
   `urls.WithWorkflowPart` fails `workflows check` with
   `workflow:unknown_part_target` even in standard (non-strict) mode.
@@ -139,6 +162,9 @@ Contract rules enforced by `workflows.ValidateSpec`:
   example `admin`, `manager`, `member`, `customer`, `public`).
 - **User story:** must follow `"As a(n) <role>, I want to <action> so that <outcome>"`
   with non-empty persona, action, and outcome clauses.
+- **Acceptance criteria (optional):** every item in `Spec.AcceptanceCriteria`
+  (`// cicadel:ears` / `// cicadel:accept`) must satisfy strict EARS syntax
+  (`ValidEARSStatement`).
 - **Cadence (optional):** one of `daily`, `weekly`, `monthly`, `setup`,
   `self-service`, or `on-demand`.
 
@@ -245,11 +271,44 @@ go tool cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--lim
   removes orphaned `.md` files in the output directory. Pass `--dry-run` to
   preview planned actions (`would_create`, `would_update`, `would_remove`,
   `unchanged`).
-- `workflows check` compares freshly rendered Markdown against disk and checks
-  spec contracts, duplicate IDs, unknown part targets, unknown E2E references,
-  unannotated routes or resources, coverage gaps, and pre-E2E RBAC/parity
-  anomalies. When backfill work remains, it also prints a concise `backfill:`
-  summary pointing to `cicadel workflows backfill`.
+- `workflows check` validates every `.md` file under `agentdocs/workflows/`
+  against the strict YAML frontmatter + EARS Markdown schema
+  (`workflow:invalid_doc_schema`), compares freshly rendered Markdown against
+  disk (`workflow:docs_stale`), and checks spec contracts, EARS syntax,
+  duplicate IDs, unknown part targets, unknown E2E references, unannotated
+  routes or resources, coverage gaps, and pre-E2E RBAC/parity anomalies. When
+  backfill work remains, it also prints a concise `backfill:` summary pointing
+  to `cicadel workflows backfill`.
+
+### Strict YAML frontmatter + EARS Markdown schema
+
+Generated files under `agentdocs/workflows/` follow a strict, zero-fluff,
+machine-validatable layout so humans and agents see workflows immediately
+without introductory essays or duplicate summary tables:
+
+- **`agentdocs/workflows/{role}.md` (`schema: cicadel.workflows.v1`):**
+  1. Line 1 starts with YAML frontmatter (`---` ... `---`) holding `schema`,
+     `role`, `description`, `generated_by`, `counts`, and the `workflows` index.
+  2. Workflows start immediately after closing `---` with
+     `## <WORKFLOW-ID>: <Title>`, followed immediately by
+     `**User Story:** As a(n) ...`, optional `### Acceptance Criteria`
+     (numbered EARS statements validated by `ValidEARSStatement`), and
+     `### Traceability` (flat `` - `route|views|e2e`: ... `` bullets).
+  3. Zero introductory prose paragraphs, zero Markdown tables (`| ... |`), zero
+     HTML comments, and zero extra headings are permitted.
+- **`agentdocs/workflows/README.md` (`schema: cicadel.workflows.index.v1`):**
+  1. Line 1 starts with YAML frontmatter holding `schema`, `description`,
+     `generated_by`, `counts`, `roles`, and `modules`.
+  2. Followed immediately by `## Roles` (plus optional `## Lifecycle Chains`
+     and `## Audit`) as flat bullet lists with zero prose or tables.
+
+> [!IMPORTANT]
+> **Rule for coding agents:** Never hand-author freeform prose paragraphs or
+> arbitrary Markdown tables in `agentdocs/workflows/*.md`. Declare workflow
+> specs and `// cicadel:ears` acceptance criteria in Go source and run
+> `go tool cicadel workflows generate`. Any hand-edited drift or schema
+> violation fails `cicadel workflows check` with `workflow:invalid_doc_schema`
+> and `workflow:docs_stale`.
 - `workflows backfill` is a read-only, deterministic roadmap command that
   groups remaining unconnected views by module (showing both route registration
   and view handler `file:line` locations plus existing workflow IDs in that
@@ -288,6 +347,8 @@ go tool cicadel workflows backfill [--dir DIR] [--out DIR] [--module MOD] [--lim
 | `workflow:invalid_story` | Error | Story does not match `"As a(n) <role>, I want to <action> so that <outcome>"`. |
 | `workflow:invalid_role` | Error | Missing role or role is not a lowercase slug (`^[a-z][a-z0-9_-]*$`). |
 | `workflow:invalid_cadence` | Error | Cadence is not one of `daily`, `weekly`, `monthly`, `setup`, `self-service`, `on-demand`. |
+| `workflow:invalid_ears` | Error | An acceptance criterion (`// cicadel:ears` / `// cicadel:accept` / `Spec.AcceptanceCriteria`) does not follow strict EARS syntax (`WHEN`/`WHILE`/`IF...THEN`/`WHERE`/`THE <system> SHALL [NOT] <response>`). |
+| `workflow:invalid_doc_schema` | Error | A Markdown file in `agentdocs/workflows/` violates the strict YAML frontmatter (`cicadel.workflows.v1` / `cicadel.workflows.index.v1`) or zero-prose/EARS body schema (for example missing frontmatter, prose before `## <ID>:`, Markdown tables, extra headings, or non-EARS acceptance criteria). |
 | `workflow:unknown_e2e_id` | Error | A test references a workflow ID that is not declared in application source. |
 | `workflow:unknown_part_target` | Error | A `cicadel:workflow-part` / `urls.WithWorkflowPart` route or handler references a workflow ID not declared in application source. |
 | `workflow:docs_stale` | Error | Generated files in `agentdocs/workflows/` are missing, modified, or orphaned; run `cicadel workflows generate`. |

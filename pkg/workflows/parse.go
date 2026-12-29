@@ -14,9 +14,9 @@ type parsedToken struct {
 }
 
 // ParseCommentGroup parses structured cicadel:workflow, cicadel:workflow-part,
-// cicadel:workflow-internal, cicadel:deny, and cicadel:handoff directives from
-// a Go comment group. It returns (spec, true) if a workflow, part, or internal
-// directive was found.
+// cicadel:workflow-internal, cicadel:ears, cicadel:accept, cicadel:deny, and
+// cicadel:handoff directives from a Go comment group. It returns (spec, true)
+// if a workflow, part, or internal directive was found.
 func ParseCommentGroup(cg *ast.CommentGroup) (Spec, bool) {
 	if cg == nil || len(cg.List) == 0 {
 		return Spec{}, false
@@ -159,6 +159,8 @@ func ParseDocLines(lines []string) (Spec, bool) {
 					spec.Cadence = tok.value
 				case "title":
 					spec.Title = tok.value
+				case "desc", "description":
+					spec.Description = tok.value
 				case "story":
 					spec.Story = tok.value
 				case "route":
@@ -171,6 +173,22 @@ func ParseDocLines(lines []string) (Spec, bool) {
 			}
 			if spec.Story == "" {
 				collectingStory = true
+			}
+			continue
+		}
+
+		if rest, ok := cutDirective(line, "cicadel:ears"); ok {
+			flushStory()
+			if stmt, hasStmt := parseDirectiveSentence(rest); hasStmt {
+				spec.AcceptanceCriteria = append(spec.AcceptanceCriteria, stmt)
+			}
+			continue
+		}
+
+		if rest, ok := cutDirective(line, "cicadel:accept"); ok {
+			flushStory()
+			if stmt, hasStmt := parseDirectiveSentence(rest); hasStmt {
+				spec.AcceptanceCriteria = append(spec.AcceptanceCriteria, stmt)
 			}
 			continue
 		}
@@ -300,6 +318,26 @@ func cutDirective(line, name string) (string, bool) {
 		return strings.TrimSpace(rest), true
 	}
 	return "", false
+}
+
+// parseDirectiveSentence extracts a single sentence argument from a directive
+// such as cicadel:ears or cicadel:accept. If the entire value is enclosed in a
+// single pair of quotes, it is unquoted; otherwise the trimmed sentence is
+// preserved verbatim (including any inline quotes or backticks).
+func parseDirectiveSentence(rest string) (string, bool) {
+	trimmed := strings.TrimSpace(rest)
+	if trimmed == "" {
+		return "", false
+	}
+	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
+		if unquoted, err := strconv.Unquote(trimmed); err == nil {
+			return strings.TrimSpace(unquoted), true
+		}
+	}
+	if len(trimmed) >= 2 && trimmed[0] == '\'' && trimmed[len(trimmed)-1] == '\'' && !strings.Contains(trimmed[1:len(trimmed)-1], "'") {
+		return strings.TrimSpace(trimmed[1 : len(trimmed)-1]), true
+	}
+	return trimmed, true
 }
 
 func applyRouteSpec(spec *Spec, raw string) {
@@ -484,10 +522,16 @@ func extractSpecFromCompositeLit(lit *ast.CompositeLit, consts map[string]string
 			if s, ok := evalStringExpr(kv.Value, consts); ok {
 				spec.Title = s
 			}
+		case "Description":
+			if s, ok := evalStringExpr(kv.Value, consts); ok {
+				spec.Description = s
+			}
 		case "Story":
 			if s, ok := evalStringExpr(kv.Value, consts); ok {
 				spec.Story = s
 			}
+		case "AcceptanceCriteria":
+			spec.AcceptanceCriteria = evalStringSliceExpr(kv.Value, consts)
 		case "Cadence":
 			if s, ok := evalStringExpr(kv.Value, consts); ok {
 				spec.Cadence = s
